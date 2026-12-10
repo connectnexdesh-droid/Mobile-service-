@@ -36,7 +36,7 @@ public sealed class FirmwarePackageInspector
             ? ".tar.md5"
             : info.Extension.ToLowerInvariant();
 
-        if (extension is ".zip" or ".ozip" or ".ofp")
+        if (extension == ".zip")
         {
             try
             {
@@ -54,13 +54,10 @@ public sealed class FirmwarePackageInspector
                         ParseOtaMetadata(metadata, declaredIds, evidence);
                     }
 
-                    var pathTokens = Regex.Split(name, @"[^A-Za-z0-9]+")
-                        .Where(token => token.Length >= 4);
-                    foreach (var token in pathTokens)
-                    {
-                        if (Regex.IsMatch(token, @"^(BE\d{4}|KI\d{2,}|X\d{3,}|CPH\d{3,}|RMX\d{3,})$", RegexOptions.IgnoreCase))
-                            declaredIds.Add(token);
-                    }
+                    foreach (Match match in Regex.Matches(
+                        name, @"\b(BE\d{4}|KI\d{1,3}|X\d{3,}|CPH\d{3,}|RMX\d{3,}|SM-[A-Z0-9-]+)\b",
+                        RegexOptions.IgnoreCase))
+                        declaredIds.Add(match.Value);
                 }
 
                 if (archive.Entries.Count > MaxEntriesToInspect)
@@ -70,10 +67,8 @@ public sealed class FirmwarePackageInspector
                 var hasRawprogram = Regex.IsMatch(names, @"rawprogram\d*\.xml", RegexOptions.IgnoreCase);
                 var hasPatch = Regex.IsMatch(names, @"patch\d*\.xml", RegexOptions.IgnoreCase);
                 var hasFirehose = Regex.IsMatch(names, @"prog_firehose.*\.(mbn|elf)", RegexOptions.IgnoreCase);
-
                 var hasScatter = Regex.IsMatch(names, @"(^|/)MT[0-9A-Za-z_-]*_Android_scatter\.txt$|scatter\.txt$", RegexOptions.IgnoreCase);
                 var hasDownloadAgent = Regex.IsMatch(names, @"(^|/)(DA|MTK_AllInOne_DA|download.?agent).*\.(bin|da|auth)$", RegexOptions.IgnoreCase);
-
                 var hasSamsungParts = Regex.IsMatch(names, @"(^|/)(AP|BL|CP|CSC|HOME_CSC)_[^/]+", RegexOptions.IgnoreCase);
                 var hasPayload = entries.Any(e => e.EndsWith("payload.bin", StringComparison.OrdinalIgnoreCase));
 
@@ -115,7 +110,7 @@ public sealed class FirmwarePackageInspector
             }
             catch (InvalidDataException)
             {
-                packageType = "Encrypted, proprietary or invalid archive";
+                packageType = "Invalid or unsupported ZIP archive";
                 warnings.Add("The selected file could not be opened as a standard ZIP archive.");
             }
             catch (IOException ex)
@@ -123,7 +118,13 @@ public sealed class FirmwarePackageInspector
                 warnings.Add($"Archive inspection warning: {ex.Message}");
             }
         }
-        else if (extension == ".tar.md5" || extension == ".tar" || extension == ".tgz")
+        else if (extension is ".ozip" or ".ofp")
+        {
+            packageType = "Vendor-proprietary firmware package";
+            protocol = "Vendor-specific decoder required";
+            warnings.Add("The proprietary container is not decrypted or unpacked. Its model and contents cannot be verified by this build.");
+        }
+        else if (extension is ".tar.md5" or ".tar" or ".tgz")
         {
             packageType = "TAR-based OEM firmware archive candidate";
             protocol = extension == ".tar.md5" ? "Samsung Download Mode candidate" : "OEM TAR archive";
@@ -141,16 +142,11 @@ public sealed class FirmwarePackageInspector
             protocol = "Requires device-specific mapping";
             evidence.Add("Raw image detected. Partition purpose cannot be inferred safely from extension alone.");
         }
-        else if (extension == ".ofp" || extension == ".ozip")
-        {
-            packageType = "Vendor-proprietary encrypted package";
-            warnings.Add("Proprietary package contents are not decrypted or extracted.");
-        }
 
         if (declaredIds.Count == 0)
             warnings.Add("No explicit target device identifier was read from the inspected package metadata.");
 
-        if (!archiveOpened && (extension is ".zip" or ".ozip" or ".ofp"))
+        if (!archiveOpened && extension == ".zip")
             warnings.Add("Package internals remain unverified.");
 
         return new FirmwarePackageAnalysis(
@@ -189,15 +185,34 @@ public sealed class FirmwarePackageInspector
     private static void ParseOtaMetadata(
         string metadata, ISet<string> declaredIds, ICollection<string> evidence)
     {
-        foreach (Match match in Regex.Matches(metadata,
-                     @"^(?:pre-device|post-build|post-build-incremental)=(.+)$",
-                     RegexOptions.Multiline | RegexOptions.IgnoreCase))
+        foreach (var line in metadata.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
-            var value = match.Groups[1].Value.Trim();
-            evidence.Add($"{match.Groups[0].Value.Trim()}");
-            foreach (var token in Regex.Split(value, @"[^A-Za-z0-9_-]+"))
-                if (token.Length >= 4)
-                    declaredIds.Add(token);
+            var pair = line.Trim().Split('=', 2);
+            if (pair.Length != 2)
+                continue;
+
+            var key = pair[0].Trim();
+            var value = pair[1].Trim();
+
+            if (key.Equals("pre-device", StringComparison.OrdinalIgnoreCase))
+            {
+                evidence.Add($"pre-device={value}");
+                foreach (var id in value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                    if (id.Length >= 3)
+                        declaredIds.Add(id);
+            }
+            else if (key.Equals("post-build", StringComparison.OrdinalIgnoreCase))
+            {
+                evidence.Add($"post-build={value}");
+                var fingerprintParts = value.Split('/', StringSplitOptions.RemoveEmptyEntries);
+                if (fingerprintParts.Length >= 3)
+                {
+                    declaredIds.Add(fingerprintParts[1]);
+                    var devicePart = fingerprintParts[2].Split(':', 2)[0];
+                    if (devicePart.Length >= 3)
+                        declaredIds.Add(devicePart);
+                }
+            }
         }
     }
 }
