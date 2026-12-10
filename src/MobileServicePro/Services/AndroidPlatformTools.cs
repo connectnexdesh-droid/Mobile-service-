@@ -11,7 +11,9 @@ public sealed class AndroidPlatformTools
 
     public AndroidPlatformTools() => RefreshToolPaths();
 
-    public bool ToolsReady => _adbPath is not null && _fastbootPath is not null;
+    public bool AdbReady => _adbPath is not null;
+    public bool FastbootReady => _fastbootPath is not null;
+    public bool ToolsReady => AdbReady && FastbootReady;
 
     public void RefreshToolPaths()
     {
@@ -43,13 +45,21 @@ public sealed class AndroidPlatformTools
                     string? manufacturer = null;
                     string? model = values.GetValueOrDefault("model");
                     string? product = values.GetValueOrDefault("product");
+                    string? board = null;
+                    string? hardware = null;
+                    string? androidVersion = null;
+                    string? fingerprint = null;
 
                     if (state == "device")
                     {
                         var props = await ReadAdbPropertiesAsync(serial);
-                        manufacturer = props.GetValueOrDefault("manufacturer");
-                        model ??= props.GetValueOrDefault("model");
-                        product ??= props.GetValueOrDefault("product");
+                        manufacturer = FirstValue(props, "ro.product.manufacturer", "ro.product.vendor.manufacturer");
+                        model ??= FirstValue(props, "ro.product.model", "ro.product.vendor.model");
+                        product ??= FirstValue(props, "ro.product.device", "ro.build.product");
+                        board = FirstValue(props, "ro.board.platform");
+                        hardware = FirstValue(props, "ro.hardware");
+                        androidVersion = FirstValue(props, "ro.build.version.release");
+                        fingerprint = FirstValue(props, "ro.build.fingerprint");
                     }
 
                     devices.Add(new AndroidDevice
@@ -59,7 +69,11 @@ public sealed class AndroidPlatformTools
                         State = state,
                         Manufacturer = manufacturer,
                         Model = model,
-                        Product = product
+                        Product = product,
+                        Board = board,
+                        Hardware = hardware,
+                        AndroidVersion = androidVersion,
+                        BuildFingerprint = fingerprint
                     });
                 }
             }
@@ -118,13 +132,18 @@ public sealed class AndroidPlatformTools
             return properties;
 
         foreach (Match match in Regex.Matches(result.StandardOutput,
-                     @"\[ro\.product\.(?<key>manufacturer|model|device)\]:\s*\[(?<value>[^\]]*)\]"))
+                     @"\[(?<key>[^\]]+)\]:\s*\[(?<value>[^\]]*)\]"))
             properties[match.Groups["key"].Value] = match.Groups["value"].Value;
 
-        if (properties.TryGetValue("device", out var device))
-            properties["product"] = device;
-
         return properties;
+    }
+
+    private static string? FirstValue(IReadOnlyDictionary<string, string> values, params string[] keys)
+    {
+        foreach (var key in keys)
+            if (values.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value))
+                return value.Trim();
+        return null;
     }
 
     private static Dictionary<string, string> ParseKeyValues(IEnumerable<string> tokens)
