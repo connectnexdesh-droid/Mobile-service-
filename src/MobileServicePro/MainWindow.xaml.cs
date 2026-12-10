@@ -10,9 +10,10 @@ namespace MobileServicePro;
 public partial class MainWindow : Window
 {
     private readonly AndroidPlatformTools _platformTools = new();
-    private readonly QualcommEdlDetector _edlDetector = new();
+    private readonly UsbHardwareScanner _usbHardwareScanner = new();
     private readonly ObservableCollection<AndroidDevice> _devices = [];
     private readonly DispatcherTimer _scanTimer;
+    private bool _isScanning;
 
     private AndroidDevice? SelectedDevice => DeviceComboBox.SelectedItem as AndroidDevice;
 
@@ -24,20 +25,22 @@ public partial class MainWindow : Window
         DeviceComboBox.DisplayMemberPath = nameof(AndroidDevice.DisplayName);
         ToolStatusText.Text = _platformTools.ToolStatus;
 
-        _scanTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+        _scanTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         _scanTimer.Tick += async (_, _) => await RefreshDevicesAsync(showLog: false);
 
         Loaded += async (_, _) =>
         {
-            AppendLog("Mobile Service Pro started.");
-            AppendLog("Preparing Android Platform-Tools...");
+            AppendLog("Mobile Service Pro Universal Workstation started.");
+            AppendLog("Preparing official Android Platform-Tools...");
             if (!_platformTools.ToolsReady)
             {
                 await PlatformToolsInstaller.EnsureInstalledAsync(AppendLog);
                 _platformTools.RefreshToolPaths();
             }
+
             ToolStatusText.Text = _platformTools.ToolStatus;
-            AppendLog("ADB / Fastboot integration initialized.");
+            RefreshEngineCatalog();
+            AppendLog("Universal USB / ADB / Fastboot discovery initialized.");
             await RefreshDevicesAsync(showLog: true);
             _scanTimer.Start();
         };
@@ -45,18 +48,30 @@ public partial class MainWindow : Window
         Closed += (_, _) => _scanTimer.Stop();
     }
 
+    private void RefreshEngineCatalog()
+    {
+        EngineListBox.Items.Clear();
+        foreach (var engine in ServiceEngineCatalog.GetEngines(
+                     _platformTools.AdbReady, _platformTools.FastbootReady))
+        {
+            EngineListBox.Items.Add($"{engine.Name}  |  {engine.Status} — {engine.Description}");
+        }
+    }
+
     private async Task RefreshDevicesAsync(bool showLog)
     {
-        if (!IsLoaded)
+        if (!IsLoaded || _isScanning)
             return;
 
+        _isScanning = true;
         RefreshButton.IsEnabled = false;
         ConnectionStatusText.Text = "●  SCANNING USB";
+
         try
         {
             var previousSerial = SelectedDevice?.Serial;
             var found = await _platformTools.GetConnectedDevicesAsync();
-            var edlScan = await _edlDetector.ScanAsync();
+            var usbInterfaces = await _usbHardwareScanner.ScanAsync();
 
             _devices.Clear();
             foreach (var device in found)
@@ -67,25 +82,51 @@ public partial class MainWindow : Window
             if (DeviceComboBox.SelectedItem is null && _devices.Count > 0)
                 DeviceComboBox.SelectedIndex = 0;
 
+            UsbDeviceListBox.Items.Clear();
+            foreach (var usbDevice in usbInterfaces)
+                UsbDeviceListBox.Items.Add(usbDevice.DisplayName);
+
+            if (usbInterfaces.Count == 0)
+                UsbDeviceListBox.Items.Add("No known vendor-specific USB service interface detected.");
+
+            var hasQualcommEdl = usbInterfaces.Any(d =>
+                d.Protocol.StartsWith("Qualcomm EDL", StringComparison.OrdinalIgnoreCase));
+            var hasMtk = usbInterfaces.Any(d =>
+                d.Protocol.StartsWith("MediaTek", StringComparison.OrdinalIgnoreCase));
+            var hasSamsung = usbInterfaces.Any(d =>
+                d.Protocol.StartsWith("Samsung", StringComparison.OrdinalIgnoreCase));
+            var hasUnisoc = usbInterfaces.Any(d =>
+                d.Protocol.StartsWith("Unisoc", StringComparison.OrdinalIgnoreCase));
+
             DeviceCountText.Text = $"{_devices.Count} ADB/Fastboot device(s)";
             ConnectionStatusText.Text = _devices.Count > 0
-                ? "●  DEVICE DETECTED"
-                : edlScan.HasDevices ? "●  QUALCOMM EDL DETECTED" : "●  WAITING FOR USB";
-            ToolStatusText.Text = _platformTools.ToolStatus;
-            EdlStatusText.Text = edlScan.Error is not null
-                ? "Qualcomm EDL: Detection unavailable"
-                : edlScan.HasDevices
-                    ? $"Qualcomm EDL: {edlScan.DeviceNames.Count} device(s) detected — model not verified"
-                    : "Qualcomm EDL: Not detected";
+                ? "●  ANDROID DEVICE DETECTED"
+                : usbInterfaces.Count > 0 ? "●  USB INTERFACE DETECTED" : "●  WAITING FOR USB";
 
-            if (_devices.Count == 0)
+            ToolStatusText.Text = _platformTools.ToolStatus;
+            EdlStatusText.Text = hasQualcommEdl
+                ? "Qualcomm EDL: 9008 interface detected — model not verified"
+                : "Qualcomm EDL: Not detected";
+
+            if (SelectedDevice is { } selected)
             {
-                DeviceDetailsText.Text = edlScan.HasDevices
-                    ? "Qualcomm 9008 device detected:\n" +
-                      string.Join("\n", edlScan.DeviceNames) +
-                      "\n\nThis is a generic Qualcomm EDL connection. It does not independently identify the handset as a OnePlus Nord N10 5G. No firmware operation is enabled."
-                    : "No Android ADB / Fastboot device detected. Check the USB cable, USB mode, drivers, and whether USB debugging or Fastboot mode is enabled.";
+                UpdateDeviceDetails(selected);
             }
+            else if (_devices.Count == 0)
+            {
+                var hints = new List<string>();
+                if (hasQualcommEdl) hints.Add("Qualcomm 9008 EDL candidate");
+                if (hasMtk) hints.Add("MediaTek USB candidate");
+                if (hasSamsung) hints.Add("Samsung USB interface");
+                if (hasUnisoc) hints.Add("Unisoc / Spreadtrum USB candidate");
+
+                DeviceDetailsText.Text = hints.Count > 0
+                    ? "Detected USB service interface(s):\n• " + string.Join("\n• ", hints) +
+                      "\n\nThese are protocol hints only. They do not confirm the exact phone model or firmware compatibility."
+                    : "No Android ADB / Fastboot device detected. Check the USB cable, drivers and phone USB mode. Other service modes may appear in the USB interface list.";
+            }
+
+            RefreshEngineCatalog();
 
             if (showLog)
             {
@@ -93,10 +134,8 @@ public partial class MainWindow : Window
                     ? "No ADB or Fastboot device detected."
                     : $"Detected {_devices.Count} ADB/Fastboot device(s).");
 
-                if (edlScan.HasDevices)
-                    AppendLog($"Qualcomm 9008 EDL detected ({edlScan.DeviceNames.Count}). Phone model is not verified by this USB identifier.");
-                else if (edlScan.Error is not null)
-                    AppendLog($"Qualcomm EDL scan unavailable: {edlScan.Error}");
+                foreach (var usbDevice in usbInterfaces)
+                    AppendLog($"{usbDevice.Protocol}: {usbDevice.Name} — {usbDevice.StatusNote}");
             }
         }
         catch (Exception ex)
@@ -107,18 +146,22 @@ public partial class MainWindow : Window
         finally
         {
             RefreshButton.IsEnabled = true;
+            _isScanning = false;
         }
+    }
+
+    private void UpdateDeviceDetails(AndroidDevice device)
+    {
+        var profile = OnePlusNordN10Profile.Describe(device);
+        DeviceDetailsText.Text = profile is null
+            ? $"{device.Details}\n\n{DeviceProfileCatalog.Describe(device)}"
+            : $"{device.Details}\n\n{profile}";
     }
 
     private void DeviceComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (SelectedDevice is { } device)
-        {
-            var profile = OnePlusNordN10Profile.Describe(device);
-            DeviceDetailsText.Text = profile is null
-                ? device.Details
-                : $"{device.Details}\n\n{profile}";
-        }
+            UpdateDeviceDetails(device);
     }
 
     private async void RefreshButton_Click(object sender, RoutedEventArgs e) =>
@@ -128,7 +171,7 @@ public partial class MainWindow : Window
     {
         if (SelectedDevice is not { } device)
         {
-            AppendLog("Select a device first.");
+            AppendLog("Select a detected ADB or Fastboot device first.");
             return;
         }
 
