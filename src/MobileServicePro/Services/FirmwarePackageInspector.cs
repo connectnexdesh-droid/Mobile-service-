@@ -36,6 +36,11 @@ public sealed class FirmwarePackageInspector
             ? ".tar.md5"
             : info.Extension.ToLowerInvariant();
 
+        foreach (Match match in Regex.Matches(
+            info.Name, @"\b(BE\d{4}|KI\d{1,3}|X\d{3,}|CPH\d{3,}|RMX\d{3,}|SM-[A-Z0-9-]+)\b",
+            RegexOptions.IgnoreCase))
+            declaredIds.Add(match.Value);
+
         if (extension == ".zip")
         {
             try
