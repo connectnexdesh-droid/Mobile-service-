@@ -102,6 +102,7 @@
                                 <TextBlock x:Name="DeviceDetailsText" Text="Connect a phone with USB debugging or Fastboot mode enabled, then scan for devices."
                                            Foreground="#AFC0D5" FontSize="12" TextWrapping="Wrap" LineHeight="21" MinHeight="72"/>
                                 <TextBlock x:Name="ToolStatusText" Text="Checking Android Platform-Tools..." Foreground="#7187A3" FontSize="11" Margin="0,12,0,0"/>
+                                <TextBlock x:Name="EdlStatusText" Text="Qualcomm EDL: Checking..." Foreground="#D8B878" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"/>
                                 <WrapPanel Margin="0,18,0,0">
                                     <Button x:Name="RefreshButton" Content="Scan USB Devices" Style="{StaticResource ActionButton}" Click="RefreshButton_Click"/>
                                 </WrapPanel>
