@@ -6,8 +6,18 @@ namespace MobileServicePro.Services;
 
 public sealed class AndroidPlatformTools
 {
-    private readonly string? _adbPath = FindTool("adb");
-    private readonly string? _fastbootPath = FindTool("fastboot");
+    private string? _adbPath;
+    private string? _fastbootPath;
+
+    public AndroidPlatformTools() => RefreshToolPaths();
+
+    public bool ToolsReady => _adbPath is not null && _fastbootPath is not null;
+
+    public void RefreshToolPaths()
+    {
+        _adbPath = FindTool("adb");
+        _fastbootPath = FindTool("fastboot");
+    }
 
     public string ToolStatus =>
         $"ADB: {(_adbPath is null ? "Not found" : "Ready")}    |    Fastboot: {(_fastbootPath is null ? "Not found" : "Ready")}";
@@ -132,8 +142,12 @@ public sealed class AndroidPlatformTools
     private static string? FindTool(string name)
     {
         var executable = OperatingSystem.IsWindows() ? $"{name}.exe" : name;
+        var localTools = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "MobileServicePro", "platform-tools", executable);
         var candidates = new[]
         {
+            localTools,
             Path.Combine(AppContext.BaseDirectory, "platform-tools", executable),
             Path.Combine(AppContext.BaseDirectory, executable)
         };
