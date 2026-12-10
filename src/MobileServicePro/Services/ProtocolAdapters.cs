@@ -28,7 +28,7 @@ public sealed class ServiceProtocolRegistry
         _adapters.Select(adapter => adapter.GetStatus(context)).ToArray();
 
     public static ServiceProtocolRegistry CreateDefault() =>
-        new IServiceProtocolAdapter[]
+        new ServiceProtocolRegistry(new IServiceProtocolAdapter[]
         {
             new AdbProtocolAdapter(),
             new FastbootProtocolAdapter(),
@@ -38,7 +38,7 @@ public sealed class ServiceProtocolRegistry
             new UnisocProtocolAdapter(),
             new HuaweiProtocolAdapter(),
             new FirmwareValidationAdapter()
-        };
+        });
 }
 
 internal sealed class AdbProtocolAdapter : IServiceProtocolAdapter
