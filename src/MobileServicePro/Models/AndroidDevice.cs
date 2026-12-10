@@ -1,5 +1,4 @@
 namespace MobileServicePro.Models;
-
 public sealed class AndroidDevice
 {
     public required string Serial { get; init; }
@@ -20,10 +19,20 @@ public sealed class AndroidDevice
     public string? Bootloader { get; init; }
     public string? Baseband { get; init; }
     public string? BuildFingerprint { get; init; }
-
-    public string DisplayName =>
-        $"{Mode}  |  {Manufacturer ?? Brand ?? "Android"} {Model ?? Product ?? "device"}  |  {Serial}";
-
-    public string Details =>
-        $"Serial: {Serial}\nMode: {Mode}\nState: {State}\nManufacturer: {Manufacturer ?? "Unknown"}\nBrand: {Brand ?? "Unknown"}\nModel: {Model ?? "Unknown"}\nProduct: {Product ?? "Unknown"}\nDevice codename: {DeviceCodename ?? "Unknown"}\nBoard: {Board ?? "Unknown"}\nHardware: {Hardware ?? "Unknown"}\nAndroid: {AndroidVersion ?? "Unknown"}\nAndroid API: {AndroidApiLevel ?? "Unknown"}\nBuild ID: {BuildId ?? "Unknown"}\nSecurity patch: {SecurityPatch ?? "Unknown"}\nCPU ABI: {CpuAbi ?? "Unknown"}\nBootloader: {Bootloader ?? "Unknown"}\nBaseband: {Baseband ?? "Unknown"}";
+    public string? UsbName { get; init; }
+    public string? UsbVendorId { get; init; }
+    public string? UsbProductId { get; init; }
+    public string? PnpDeviceId { get; init; }
+    public string? UsbProtocolHint { get; init; }
+    public string? UsbStatusNote { get; init; }
+    public string? UsbClass { get; init; }
+    public string? UsbService { get; init; }
+    public string? PnpStatus { get; init; }
+    public int? UsbProblemCode { get; init; }
+    public string DisplayName => Mode == "Fastboot"
+        ? $"Fastboot  |  {Product ?? "Android device"}  |  {Serial}"
+        : $"{Mode}  |  {Brand ?? Manufacturer ?? "USB device"}  |  {UsbName ?? "USB interface"}  |  {UsbVendorId ?? "----"}:{UsbProductId ?? "----"}";
+    public string Details => Mode == "Fastboot"
+        ? $"Connection: USB Fastboot\nSerial: {Serial}\nMode: {Mode}\nState: {State}\nProduct: {Product ?? "Not reported"}\nADB: Not used."
+        : $"NATIVE USB CONNECTION\nConnection: Windows Plug-and-Play USB — no ADB / USB Debugging\nProtocol hint: {UsbProtocolHint ?? Mode}\nWindows device name: {UsbName ?? "Not reported"}\nManufacturer: {Manufacturer ?? "Not reported"}\nBrand hint: {Brand ?? "Not identified"}\nUSB VID/PID: {UsbVendorId ?? "?"}:{UsbProductId ?? "?"}\nPnP class: {UsbClass ?? "Not reported"}\nWindows status: {PnpStatus ?? State}\nDriver problem code: {UsbProblemCode?.ToString() ?? "Not reported"}\nDevice instance ID: {PnpDeviceId ?? Serial}\nDetection note: {UsbStatusNote ?? "USB hardware enumerated."}\n\nExact handset model, Android version and build properties are not guaranteed to be exposed by normal USB / MTP mode.";
 }

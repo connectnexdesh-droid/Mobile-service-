@@ -1,77 +1,65 @@
-# Mobile Service Pro — Universal Android Workstation
+# Mobile Service Pro — ADB-Free Native USB Workstation
 
-A Windows desktop application for multi-brand Android device identification, USB protocol discovery, firmware package inspection and conservative model-evidence matching.
+**0.5.0 — Native USB connection (ADB-free)**
 
-## Current release
+Mobile Service Pro detects Android phone USB interfaces directly through Windows Plug-and-Play. USB Debugging can remain OFF. No ADB installation, daemon, RSA authorization or ADB command is used.
 
-**0.4.0 — Firmware analysis and compatibility evidence**
+## Native USB connection
 
-### Firmware Center
+- Detect USB VID/PID, Windows device name, manufacturer string, device instance ID, PnP class and driver status where Windows exposes them.
+- Detect MTP / Windows Portable Device interfaces when available.
+- Windows device arrival/removal notifications trigger automatic rescans; periodic scanning remains as fallback.
+- A USB data cable and a Windows-visible data interface are required. A charge-only cable or a phone exposing no data interface cannot be detected.
+- Fastboot is optional and is used only when a phone is already in Fastboot mode.
 
-- Local firmware file selection
-- SHA-256 calculation
-- ZIP archive entry inspection without extracting files
-- Qualcomm EDL package-shape detection (rawprogram / patch XML and Firehose filename hints)
-- MediaTek SP Flash package-shape detection (scatter and Download Agent filename hints)
-- Samsung Odin archive identification (AP / BL / CP / CSC entry names and TAR.MD5 extension)
-- Android OTA payload and metadata identification
-- Unisoc PAC package identification
-- TECNO / Infinix brand and model recognition from Android-reported properties
-- Device selection and exact model / product / codename token evidence matching
-- Explicit compatibility warnings for region, signature, partition map, rollback and authorized loaders
-- Inspection progress, failure logging and safe blocked state
+Normal USB / MTP enumeration does not guarantee exact phone model, codename, chipset, Android version or build fingerprint. USB VID/PID is a hardware-interface hint, not proof of exact model or firmware compatibility.
 
-**Important:** A “potential model match” is only evidence that an identifier appears in the package name or inspected metadata. It is not proof that firmware is compatible or authentic.
+## Firmware Center
 
-### Current protocol capability
+- SHA-256 and standard ZIP package inspection without extracting files.
+- Qualcomm EDL package-shape detection (rawprogram / patch XML and Firehose filename hints).
+- MediaTek scatter / Download Agent package-shape detection.
+- Samsung Odin AP / BL / CP / CSC archive identification.
+- Android OTA payload metadata and Unisoc PAC extension identification.
+- Evidence-based model matching only when exact product/model information is exposed.
+- Region, signature, partition map, rollback and authorized-loader checks remain unverified.
+
+A potential model match is not proof of compatibility or authenticity. If USB descriptors do not expose an exact model/product identifier, compatibility remains **UNVERIFIED**.
+
+## Protocol capability
 
 | Protocol | Detection / analysis | Firmware writing |
 |---|---|---|
-| ADB | Device discovery and Android properties | Not a firmware writer |
-| Fastboot | Device discovery and read-only queries | No generic partition flashing exposed in this release |
-| Qualcomm EDL | USB 9008 detection and ZIP package-shape inspection | Not implemented; requires device-authorized Firehose programmer |
-| MediaTek SP Flash | MediaTek USB hint and scatter / DA package-shape inspection | Not implemented; requires chipset-specific authorized Download Agent |
-| Samsung Download Mode | Samsung USB interface hint and Odin package identification | Not implemented; requires a verified Samsung-supported flashing workflow |
-| TECNO / Infinix | Brand/model hints from Android properties; chipset/package hints | No brand-wide writer; exact model-specific support required |
-| Android OTA | payload.bin and OTA metadata identification | Not implemented |
+| Native Windows USB / PnP | Available; no ADB required | Not a firmware writer |
+| MTP / Portable Device | Available when Windows exposes it | Not a firmware writer |
+| Fastboot | Optional read-only product queries and reboot when already in Fastboot mode | No generic partition flashing |
+| Qualcomm EDL | USB 9008 and package-shape inspection | Not implemented; authorized Firehose required |
+| MediaTek BROM / Preloader | USB hint and scatter / DA inspection | Not implemented; authorized Download Agent required |
+| Samsung USB / Download Mode | USB interface and Odin package identification | Not implemented; OEM workflow required |
+| TECNO / Infinix | Windows manufacturer / USB identity hints | No brand-wide writer |
+| Android OTA | payload.bin / metadata identification | Not implemented |
 
-### Firmware validation limits
+Firmware writing remains disabled in v0.5.0. Proprietary OZIP/OFP decryption, OEM signature verification, loader authentication, region/carrier verification, anti-rollback and partition-map validation are not implemented.
 
-The application does not extract or decrypt proprietary OZIP / OFP containers, verify OEM cryptographic signatures, authenticate loaders, prove region/carrier compatibility, validate anti-rollback state or guarantee partition mapping. TAR-family packages are identified by extension in this release; their internal contents are not parsed.
+## Application pages
 
-A package inspection or candidate model match must never be treated as authorization to flash. Firmware writing remains disabled in v0.4.0.
+- Overview: Native USB status and service engine catalog.
+- Device Manager: USB inventory, VID/PID, manufacturer and PnP status.
+- Firmware Center: Package inspection and compatibility evidence.
+- Recovery Tools: Fastboot reboot only when already in Fastboot mode.
+- USB Protocols: USB descriptor inspection and optional Fastboot read-only queries.
+- Service Logs: Local session history.
 
-## Other application pages
+## Safety
 
-- **Overview:** USB / ADB / Fastboot status and service engine catalog.
-- **Device Manager:** Connected-device inventory, automatic brand/model hints and advanced Android properties.
-- **Recovery Tools:** Mode-aware reboot to system, bootloader and recovery where supported.
-- **ADB / Fastboot:** Fixed, read-only protocol checks.
-- **Service Logs:** Local session history.
+Use only on devices you own or are authorized to service. Firmware writes can erase data or damage devices. Future write-capable adapters must validate exact model/region, package provenance, signatures, partition mapping, OEM authorization, rollback constraints and recovery path.
 
-## Safety and authorization
-
-Use the application only on devices you own or are authorized to service. Firmware writes can erase data or permanently damage a device if the model, region, package, partition map or loader is wrong.
-
-Any future write-capable adapter must validate exact model and regional/carrier variant, package provenance and cryptographic signature where applicable, partition mapping, OEM authorization, rollback constraints, connection stability, data-loss consequences and a documented recovery path.
-
-This project will not implement FRP, Google-account, activation-lock or screen-lock bypass; IMEI / serial alteration; or unauthorized bootloader / secure-boot circumvention. Official OEM-supported recovery procedures may be documented where appropriate.
+The project does not implement FRP, account/activation-lock or screen-lock bypass; IMEI/serial alteration; or unauthorized bootloader/secure-boot circumvention.
 
 ## Build
 
-Requirements:
-- Windows 10 / 11 x64
-- .NET 8 SDK
-- Internet connection on first launch to retrieve official Google Android Platform-Tools, or manually installed ADB / Fastboot tools
+Requirements: Windows 10/11 x64, .NET 8 SDK, and optional Fastboot executable.
 
-Build:
-
-```powershell
+\`\`\`powershell
 dotnet publish src/MobileServicePro/MobileServicePro.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/win-x64
-```
-
-## Documentation
-
-- [Android protocol support matrix](docs/SUPPORT-MATRIX.md)
-- [Firmware engine status and validation limits](docs/V0.4-FIRMWARE-ENGINE-STATUS.md)
-- [OnePlus Nord N10 5G profile](docs/ONEPLUS-NORD-N10-5G.md)
+\`\`\`

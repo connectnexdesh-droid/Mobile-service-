@@ -16,6 +16,7 @@ public partial class MainWindow : Window
 {
     private readonly AndroidPlatformTools _platformTools = new();
     private readonly UsbHardwareScanner _usbHardwareScanner = new();
+    private readonly UsbDeviceChangeMonitor _usbChangeMonitor = new();
     private readonly FirmwarePackageInspector _firmwarePackageInspector = new();
     private IReadOnlyList<UsbHardwareDevice> _lastUsbInterfaces = [];
     private FirmwarePackageAnalysis? _lastFirmwareAnalysis;
@@ -42,25 +43,31 @@ public partial class MainWindow : Window
 
         _scanTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         _scanTimer.Tick += async (_, _) => await RefreshDevicesAsync(showLog: false);
+        _usbChangeMonitor.DeviceChanged += (_, _) =>
+        {
+            Dispatcher.BeginInvoke(new Action(async () => await RefreshDevicesAsync(showLog: false)));
+        };
 
         Loaded += async (_, _) =>
         {
             AppendLog("Mobile Service Pro Universal Workstation started.");
-            AppendLog("Preparing official Android Platform-Tools...");
-            if (!_platformTools.ToolsReady)
-            {
-                await PlatformToolsInstaller.EnsureInstalledAsync(AppendLog);
-                _platformTools.RefreshToolPaths();
-            }
-
+            _platformTools.RefreshToolPaths();
             ToolStatusText.Text = _platformTools.ToolStatus;
             RefreshEngineCatalog();
-            AppendLog("Universal USB / ADB / Fastboot discovery initialized.");
+            var eventMonitorReady = _usbChangeMonitor.Start();
+            AppendLog(eventMonitorReady
+                ? "Native Windows USB arrival/removal notifications are active."
+                : "USB event notifications are unavailable; automatic USB polling remains active.");
+            AppendLog("ADB is not installed, launched or used. USB Debugging and RSA authorization are not required for hardware detection.");
             await RefreshDevicesAsync(showLog: true);
             _scanTimer.Start();
         };
 
-        Closed += (_, _) => _scanTimer.Stop();
+        Closed += (_, _) =>
+        {
+            _scanTimer.Stop();
+            _usbChangeMonitor.Dispose();
+        };
     }
 
     // Sidebar navigation
@@ -77,7 +84,7 @@ public partial class MainWindow : Window
         NavigateToPage("Recovery Tools");
 
     private void AdbFastbootNavButton_Click(object sender, RoutedEventArgs e) =>
-        NavigateToPage("ADB / Fastboot");
+        NavigateToPage("USB Protocols");
 
     private void ServiceLogsNavButton_Click(object sender, RoutedEventArgs e) =>
         NavigateToPage("Service Logs");
@@ -90,7 +97,7 @@ public partial class MainWindow : Window
             "Device Manager" => "Device Manager",
             "Firmware Center" => "Firmware Center",
             "Recovery Tools" => "Recovery Tools",
-            "ADB / Fastboot" => "ADB / Fastboot Workbench",
+            "USB Protocols" => "USB Protocol Diagnostics",
             "Service Logs" => "Service Logs",
             _ => "Mobile Service Pro"
         };
@@ -101,7 +108,7 @@ public partial class MainWindow : Window
             "Device Manager" => "Connected device inventory, automatic model recognition and advanced Android properties.",
             "Firmware Center" => "Inspect firmware files and calculate a local SHA-256 fingerprint before compatibility review.",
             "Recovery Tools" => "Guided, mode-aware reboot and recovery actions for detected Android devices.",
-            "ADB / Fastboot" => "Run safe, read-only protocol checks against the selected device.",
+            "USB Protocols" => "Inspect native USB descriptors and optional Fastboot information.",
             "Service Logs" => "Review and clear the local operation history.",
             _ => "Universal Android device servicing workstation."
         };
@@ -112,7 +119,7 @@ public partial class MainWindow : Window
             "Device Manager" => CreateDeviceManagerPage(),
             "Firmware Center" => CreateFirmwareCenterPage(),
             "Recovery Tools" => CreateRecoveryToolsPage(),
-            "ADB / Fastboot" => CreateAdbFastbootPage(),
+            "USB Protocols" => CreateUsbProtocolsPage(),
             "Service Logs" => CreateServiceLogsPage(),
             _ => _overviewContent
         };
@@ -122,7 +129,7 @@ public partial class MainWindow : Window
             "Device Manager" => DeviceManagerNavButton,
             "Firmware Center" => FirmwareCenterNavButton,
             "Recovery Tools" => RecoveryToolsNavButton,
-            "ADB / Fastboot" => AdbFastbootNavButton,
+            "USB Protocols" => AdbFastbootNavButton,
             "Service Logs" => ServiceLogsNavButton,
             _ => OverviewNavButton
         });
@@ -149,8 +156,7 @@ public partial class MainWindow : Window
     private void RefreshEngineCatalog()
     {
         EngineListBox.Items.Clear();
-        foreach (var engine in ServiceEngineCatalog.GetEngines(
-                     _platformTools.AdbReady, _platformTools.FastbootReady))
+        foreach (var engine in ServiceEngineCatalog.GetEngines(_platformTools.FastbootReady))
         {
             EngineListBox.Items.Add($"{engine.Name}  |  {engine.Status} — {engine.Description}");
         }
@@ -168,13 +174,20 @@ public partial class MainWindow : Window
         try
         {
             var previousSerial = SelectedDevice?.Serial;
-            var found = await _platformTools.GetConnectedDevicesAsync();
             var usbInterfaces = await _usbHardwareScanner.ScanAsync();
             _lastUsbInterfaces = usbInterfaces;
+            var fastbootDevices = await _platformTools.GetFastbootDevicesAsync();
 
             _devices.Clear();
-            foreach (var device in found)
-                _devices.Add(device);
+            foreach (var usbDevice in usbInterfaces)
+            {
+                if (usbDevice.Protocol.Contains("Fastboot", StringComparison.OrdinalIgnoreCase)
+                    && fastbootDevices.Count > 0)
+                    continue;
+                _devices.Add(CreateUsbDevice(usbDevice));
+            }
+            foreach (var fastbootDevice in fastbootDevices)
+                _devices.Add(fastbootDevice);
 
             if (!string.IsNullOrWhiteSpace(previousSerial))
                 DeviceComboBox.SelectedItem = _devices.FirstOrDefault(d => d.Serial == previousSerial);
@@ -184,34 +197,24 @@ public partial class MainWindow : Window
             UsbDeviceListBox.Items.Clear();
             foreach (var usbDevice in usbInterfaces)
                 UsbDeviceListBox.Items.Add(usbDevice.DisplayName);
-
             if (usbInterfaces.Count == 0)
-                UsbDeviceListBox.Items.Add("No known vendor-specific USB service interface detected.");
+                UsbDeviceListBox.Items.Add("No recognized phone/service USB interface. Use a USB data cable, not a charge-only cable.");
 
-            var hasQualcommEdl = usbInterfaces.Any(d =>
-                d.Protocol.StartsWith("Qualcomm EDL", StringComparison.OrdinalIgnoreCase));
-            var hasMtk = usbInterfaces.Any(d =>
-                d.Protocol.StartsWith("MediaTek", StringComparison.OrdinalIgnoreCase));
-            var hasSamsung = usbInterfaces.Any(d =>
-                d.Protocol.StartsWith("Samsung", StringComparison.OrdinalIgnoreCase));
-            var hasUnisoc = usbInterfaces.Any(d =>
-                d.Protocol.StartsWith("Unisoc", StringComparison.OrdinalIgnoreCase));
+            var hasQualcommEdl = usbInterfaces.Any(d => d.Protocol.StartsWith("Qualcomm EDL", StringComparison.OrdinalIgnoreCase));
+            var hasMtk = usbInterfaces.Any(d => d.Protocol.StartsWith("MediaTek", StringComparison.OrdinalIgnoreCase));
+            var hasSamsung = usbInterfaces.Any(d => d.Protocol.StartsWith("Samsung", StringComparison.OrdinalIgnoreCase));
+            var hasUnisoc = usbInterfaces.Any(d => d.Protocol.StartsWith("Unisoc", StringComparison.OrdinalIgnoreCase));
 
-            DeviceCountText.Text = $"{_devices.Count} ADB/Fastboot device(s)";
-            ConnectionStatusText.Text = _devices.Count > 0
-                ? "●  ANDROID DEVICE DETECTED"
-                : usbInterfaces.Count > 0 ? "●  USB INTERFACE DETECTED" : "●  WAITING FOR USB";
-
+            DeviceCountText.Text = $"{_devices.Count} USB connection(s)";
+            ConnectionStatusText.Text = _devices.Count > 0 ? "●  USB DEVICE CONNECTED" : "●  WAITING FOR USB";
             ToolStatusText.Text = _platformTools.ToolStatus;
             EdlStatusText.Text = hasQualcommEdl
-                ? "Qualcomm EDL: 9008 interface detected — model not verified"
+                ? "Qualcomm EDL: 9008 interface detected — exact model not verified"
                 : "Qualcomm EDL: Not detected";
 
             if (SelectedDevice is { } selected)
-            {
                 UpdateDeviceDetails(selected);
-            }
-            else if (_devices.Count == 0)
+            else
             {
                 var hints = new List<string>();
                 if (hasQualcommEdl) hints.Add("Qualcomm 9008 EDL candidate");
@@ -220,30 +223,31 @@ public partial class MainWindow : Window
                 if (hasUnisoc) hints.Add("Unisoc / Spreadtrum USB candidate");
 
                 DeviceDetailsText.Text = hints.Count > 0
-                    ? "Detected USB service interface(s):\n• " + string.Join("\n• ", hints) +
-                      "\n\nThese are protocol hints only. They do not confirm the exact phone model or firmware compatibility."
-                    : "No Android ADB / Fastboot device detected. Check the USB cable, drivers and phone USB mode. Other service modes may appear in the USB interface list.";
+                    ? "Detected native USB service interface(s):\n• " + string.Join("\n• ", hints) + "\n\nThese are hardware/protocol hints only. No ADB connection is used."
+                    : _devices.Count > 0
+                        ? "USB device detected. Select it to inspect the Windows Plug-and-Play identifiers."
+                        : "Connect a phone using a USB data cable. USB Debugging can remain OFF. The phone must expose an MTP/portable-device or supported service interface in Windows.";
 
                 if (_deviceManagerDetailsText is not null)
-                    _deviceManagerDetailsText.Text = "No ADB / Fastboot device selected. Connect a phone and enable USB debugging, or boot into Fastboot mode.";
+                    _deviceManagerDetailsText.Text = _devices.Count > 0
+                        ? "Select a detected USB device to inspect its hardware descriptors."
+                        : "No USB phone or supported service interface detected.";
             }
 
             RefreshEngineCatalog();
-
             if (showLog)
             {
-                AppendLog(_devices.Count == 0
-                    ? "No ADB or Fastboot device detected."
-                    : $"Detected {_devices.Count} ADB/Fastboot device(s).");
-
+                AppendLog(_devices.Count == 0 ? "No supported USB phone/service interface detected." : $"Detected {_devices.Count} USB connection(s).");
                 foreach (var usbDevice in usbInterfaces)
-                    AppendLog($"{usbDevice.Protocol}: {usbDevice.Name} — {usbDevice.StatusNote}");
+                    AppendLog($"{usbDevice.Protocol}: {usbDevice.Name} — VID/PID {usbDevice.VendorId ?? "?"}:{usbDevice.ProductId ?? "?"} — {usbDevice.StatusNote}");
+                foreach (var fastbootDevice in fastbootDevices)
+                    AppendLog($"Fastboot client detected product {fastbootDevice.Product ?? "unknown"}.");
             }
         }
         catch (Exception ex)
         {
             ConnectionStatusText.Text = "●  SCAN ERROR";
-            AppendLog($"Device scan error: {ex.Message}");
+            AppendLog($"USB scan error: {ex.Message}");
         }
         finally
         {
@@ -251,6 +255,25 @@ public partial class MainWindow : Window
             _isScanning = false;
         }
     }
+
+    private static AndroidDevice CreateUsbDevice(UsbHardwareDevice usbDevice) => new()
+    {
+        Serial = usbDevice.PnpDeviceId,
+        Mode = usbDevice.Protocol,
+        State = usbDevice.ProblemCode is > 0 ? "Driver warning" : "USB connected",
+        Manufacturer = usbDevice.Manufacturer,
+        Brand = usbDevice.Brand,
+        UsbName = usbDevice.Name,
+        UsbVendorId = usbDevice.VendorId,
+        UsbProductId = usbDevice.ProductId,
+        PnpDeviceId = usbDevice.PnpDeviceId,
+        UsbProtocolHint = usbDevice.Protocol,
+        UsbStatusNote = usbDevice.StatusNote,
+        UsbClass = usbDevice.DeviceClass,
+        UsbService = usbDevice.Service,
+        PnpStatus = usbDevice.PnpStatus,
+        UsbProblemCode = usbDevice.ProblemCode
+    };
 
     private void UpdateDeviceDetails(AndroidDevice device)
     {
@@ -273,39 +296,6 @@ public partial class MainWindow : Window
     private async void RefreshButton_Click(object sender, RoutedEventArgs e) =>
         await RefreshDevicesAsync(showLog: true);
 
-    private async void RebootSystemButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (SelectedDevice is not { } device)
-        {
-            AppendLog("Select a detected ADB or Fastboot device first.");
-            return;
-        }
-
-        var result = device.Mode == "Fastboot"
-            ? await _platformTools.RunFastbootAsync(device.Serial, "reboot")
-            : await _platformTools.RunAdbAsync(device.Serial, "reboot");
-
-        ReportCommand("Reboot system", result);
-    }
-
-    private async void BootloaderButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (!RequireAdbDevice(out var device))
-            return;
-
-        var result = await _platformTools.RunAdbAsync(device!.Serial, "reboot", "bootloader");
-        ReportCommand("ADB reboot bootloader", result);
-    }
-
-    private async void RecoveryButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (!RequireAdbDevice(out var device))
-            return;
-
-        var result = await _platformTools.RunAdbAsync(device!.Serial, "reboot", "recovery");
-        ReportCommand("ADB reboot recovery", result);
-    }
-
     private async void FastbootRebootButton_Click(object sender, RoutedEventArgs e)
     {
         if (SelectedDevice is not { Mode: "Fastboot" } device)
@@ -316,24 +306,6 @@ public partial class MainWindow : Window
 
         var result = await _platformTools.RunFastbootAsync(device.Serial, "reboot");
         ReportCommand("Fastboot reboot", result);
-    }
-
-    private bool RequireAdbDevice(out AndroidDevice? device)
-    {
-        device = SelectedDevice;
-        if (device is null)
-        {
-            AppendLog("Select a device first.");
-            return false;
-        }
-
-        if (device.Mode != "ADB" || device.State != "device")
-        {
-            AppendLog("This action requires an authorized device in ADB mode. Check the phone screen for the USB debugging authorization prompt.");
-            return false;
-        }
-
-        return true;
     }
 
     private void ReportCommand(string name, ProcessResult result)
@@ -383,17 +355,17 @@ public partial class MainWindow : Window
             GridLinesVisibility = DataGridGridLinesVisibility.Horizontal
         };
 
-        AddColumn(deviceGrid, "Mode", nameof(AndroidDevice.Mode), 80);
-        AddColumn(deviceGrid, "Brand", nameof(AndroidDevice.Manufacturer), 110);
-        AddColumn(deviceGrid, "Model", nameof(AndroidDevice.Model), 150);
-        AddColumn(deviceGrid, "Product", nameof(AndroidDevice.Product), 120);
-        AddColumn(deviceGrid, "Android", nameof(AndroidDevice.AndroidVersion), 75);
-        AddColumn(deviceGrid, "Security Patch", nameof(AndroidDevice.SecurityPatch), 115);
-        AddColumn(deviceGrid, "State", nameof(AndroidDevice.State), 90);
-        AddColumn(deviceGrid, "Serial", nameof(AndroidDevice.Serial), 160);
+        AddColumn(deviceGrid, "Connection", nameof(AndroidDevice.Mode), 170);
+        AddColumn(deviceGrid, "Brand hint", nameof(AndroidDevice.Brand), 105);
+        AddColumn(deviceGrid, "Manufacturer", nameof(AndroidDevice.Manufacturer), 110);
+        AddColumn(deviceGrid, "USB name", nameof(AndroidDevice.UsbName), 160);
+        AddColumn(deviceGrid, "VID", nameof(AndroidDevice.UsbVendorId), 55);
+        AddColumn(deviceGrid, "PID", nameof(AndroidDevice.UsbProductId), 55);
+        AddColumn(deviceGrid, "State", nameof(AndroidDevice.State), 100);
+        AddColumn(deviceGrid, "Device ID", nameof(AndroidDevice.Serial), 180);
 
         _deviceManagerDetailsText = CreateText(
-            SelectedDevice is null ? "No ADB / Fastboot device selected." : GetDeviceInformation(SelectedDevice),
+            SelectedDevice is null ? "No USB device selected." : GetDeviceInformation(SelectedDevice),
             12, "#C5D3E5");
         _deviceManagerDetailsText.TextWrapping = TextWrapping.Wrap;
         _deviceManagerDetailsText.LineHeight = 21;
@@ -407,11 +379,11 @@ public partial class MainWindow : Window
             }
         };
 
-        page.Children.Add(CreateCard("CONNECTED DEVICES", "Device inventory",
-            "Select a detected device to inspect its reported model, Android build and hardware properties.",
+        page.Children.Add(CreateCard("CONNECTED USB DEVICES", "Native USB inventory",
+            "Select a detected device to inspect its Windows Plug-and-Play name, manufacturer, USB VID/PID and driver status. USB Debugging is not required.",
             refresh, deviceGrid));
-        page.Children.Add(CreateCard("ADVANCED DEVICE INFORMATION", "Automatic model recognition",
-            "The information below is read from Android device properties. Exact firmware compatibility still requires model and region verification.",
+        page.Children.Add(CreateCard("USB DEVICE INFORMATION", "Hardware descriptor analysis",
+            "Normal USB / MTP mode may not expose the exact handset model, chipset or Android build. Protocol-specific service modes provide additional information where supported.",
             _deviceManagerDetailsText));
 
         return CreateScrollPage(page);
@@ -634,40 +606,41 @@ public partial class MainWindow : Window
     {
         var page = CreatePageStack();
         var selected = CreateText(
-            SelectedDevice is null ? "No ADB / Fastboot device selected." : SelectedDevice.DisplayName,
+            SelectedDevice is null ? "No USB device selected." : SelectedDevice.DisplayName,
             13, "#C5D3E5");
         selected.TextWrapping = TextWrapping.Wrap;
 
-        var reboot = CreateButton("Reboot System", true);
-        reboot.Click += RebootSystemButton_Click;
-        var bootloader = CreateButton("Reboot to Bootloader", false);
-        bootloader.Click += BootloaderButton_Click;
-        var recovery = CreateButton("Reboot to Recovery", false);
-        recovery.Click += RecoveryButton_Click;
-        var fastbootReboot = CreateButton("Fastboot Reboot", false);
+        var fastbootReboot = CreateButton("Fastboot Reboot", true);
+        fastbootReboot.IsEnabled = SelectedDevice?.Mode == "Fastboot";
         fastbootReboot.Click += FastbootRebootButton_Click;
-        var scan = CreateButton("Scan Devices", false);
-        scan.Click += async (_, _) => await RefreshDevicesAsync(showLog: true);
+        DeviceComboBox.SelectionChanged += (_, _) =>
+            fastbootReboot.IsEnabled = SelectedDevice?.Mode == "Fastboot";
 
-        page.Children.Add(CreateCard("CURRENT CONNECTION", "Selected Android device",
-            "These actions require a detected device and the appropriate ADB or Fastboot mode.",
+        var scan = CreateButton("Scan USB Devices", false);
+        scan.Click += async (_, _) =>
+        {
+            await RefreshDevicesAsync(showLog: true);
+            selected.Text = SelectedDevice?.DisplayName ?? "No USB device selected.";
+        };
+
+        page.Children.Add(CreateCard("CURRENT USB CONNECTION", "Selected device/interface",
+            "Connect with a USB data cable. USB Debugging and ADB authorization are not required for Windows USB hardware detection.",
             selected, scan));
-        page.Children.Add(CreateCard("SUPPORTED REBOOT ACTIONS", "Guided recovery controls",
-            "Reboot commands do not flash firmware or erase user data by themselves. A device may still be unavailable while in an unsupported mode.",
-            reboot, bootloader, recovery, fastbootReboot));
-        page.Children.Add(CreateCard("RECOVERY SAFETY", "Before continuing",
-            "If the phone is not detected, install the correct OEM USB driver, check the cable and confirm its current mode. Do not select firmware from another model or regional variant.",
-            CreateText("No EDL, BROM, Download Mode or firmware-writing operation is enabled here.", 11, "#E3C28B")));
+        page.Children.Add(CreateCard("SUPPORTED ACTION", "Fastboot reboot only",
+            "Remote reboot is available only when the phone is already in Fastboot mode and the optional Fastboot client is installed. Normal USB/MTP, EDL, BROM and Samsung USB detection do not provide a generic reboot command.",
+            fastbootReboot));
+        page.Children.Add(CreateCard("RECOVERY SAFETY", "Mode-specific service",
+            "For normal Android USB/MTP mode, use the phone's hardware key combination to enter Recovery, Fastboot or an OEM service mode. EDL, MediaTek BROM/Preloader and Samsung Download Mode are detection-only in this release.",
+            CreateText("No ADB commands are issued. No USB Debugging prompt is required. Firmware writing remains disabled unless an exact, authorized protocol engine is implemented.", 11, "#E3C28B")));
 
         return CreateScrollPage(page);
     }
 
-    // ADB / Fastboot workbench
-    private UIElement CreateAdbFastbootPage()
+    private UIElement CreateUsbProtocolsPage()
     {
         var page = CreatePageStack();
         var selectedText = CreateText(
-            SelectedDevice is null ? "No ADB / Fastboot device selected." : SelectedDevice.DisplayName,
+            SelectedDevice is null ? "No USB device selected." : SelectedDevice.DisplayName,
             13, "#C5D3E5");
         selectedText.TextWrapping = TextWrapping.Wrap;
 
@@ -686,71 +659,62 @@ public partial class MainWindow : Window
             FontFamily = new FontFamily("Consolas"),
             FontSize = 11,
             Padding = new Thickness(12),
-            Text = "Read-only protocol test output will appear here."
+            Text = "Native USB device inspection output will appear here."
         };
 
-        var refresh = CreateButton("Refresh Device Information", true);
+        var refresh = CreateButton("Refresh USB Information", true);
         refresh.Click += async (_, _) =>
         {
             await RefreshDevicesAsync(showLog: true);
-            selectedText.Text = SelectedDevice?.DisplayName ?? "No ADB / Fastboot device selected.";
+            selectedText.Text = SelectedDevice?.DisplayName ?? "No USB device selected.";
             output.Text = SelectedDevice is null
-                ? "No ADB / Fastboot device detected."
+                ? "No USB device detected. Check the data cable, Windows driver and phone USB mode."
                 : GetDeviceInformation(SelectedDevice);
         };
 
-        var diagnostics = CreateButton("Run Read-only Protocol Check", false);
+        var diagnostics = CreateButton("Run Fastboot Read-only Check", false);
         diagnostics.Click += async (_, _) =>
         {
             var device = SelectedDevice;
             if (device is null)
             {
-                output.Text = "Select a detected device first.";
-                AppendLog("Protocol check skipped: no selected device.");
+                output.Text = "Select a USB device first.";
+                AppendLog("USB protocol check skipped: no selected device.");
                 return;
             }
 
-            output.Text = "Running read-only protocol checks...";
-            var lines = new List<string> { $"Device: {device.DisplayName}", $"Mode: {device.Mode}", string.Empty };
-
-            if (device.Mode == "ADB" && device.State == "device")
+            if (device.Mode != "Fastboot")
             {
-                var properties = new[]
-                {
-                    "ro.product.manufacturer", "ro.product.brand", "ro.product.model",
-                    "ro.product.device", "ro.board.platform", "ro.hardware",
-                    "ro.build.version.release", "ro.build.version.sdk",
-                    "ro.build.version.security_patch", "ro.build.fingerprint"
-                };
-
-                foreach (var property in properties)
-                {
-                    var result = await _platformTools.RunAdbAsync(device.Serial, "shell", "getprop", property);
-                    lines.Add($"{property}: {(result.Success ? result.StandardOutput.Trim() : result.CombinedOutput.Trim())}");
-                }
+                output.Text = GetDeviceInformation(device) +
+                    "\n\nThis device is connected through native Windows USB detection. No ADB protocol is used. Fastboot read-only queries are available only when the phone is already in Fastboot mode.";
+                AppendLog($"Native USB descriptor inspection completed for {device.Serial}.");
+                return;
             }
-            else if (device.Mode == "Fastboot")
+
+            output.Text = "Running fixed, read-only Fastboot queries...";
+            var lines = new List<string>
             {
-                foreach (var variable in new[] { "product", "current-slot", "is-userspace" })
-                {
-                    var result = await _platformTools.RunFastbootAsync(device.Serial, "getvar", variable);
-                    lines.Add($"{variable}: {result.CombinedOutput.Trim()}");
-                }
-            }
-            else
+                $"Device: {device.DisplayName}",
+                "Mode: Fastboot",
+                $"Product hint: {device.Product ?? "Not reported"}",
+                string.Empty
+            };
+
+            foreach (var variable in new[] { "product", "current-slot", "is-userspace" })
             {
-                lines.Add("ADB debugging is not authorized or the selected device is not in a supported mode.");
+                var result = await _platformTools.RunFastbootAsync(device.Serial, "getvar", variable);
+                lines.Add($"{variable}: {result.CombinedOutput.Trim()}");
             }
 
             output.Text = string.Join(Environment.NewLine, lines);
-            AppendLog($"Read-only {device.Mode} protocol check completed for {device.Serial}.");
+            AppendLog($"Read-only Fastboot protocol check completed for {device.Serial}.");
         };
 
-        page.Children.Add(CreateCard("DEVICE CONNECTION", "ADB / Fastboot device",
-            "Choose a connected device from Device Manager or the Overview page, then refresh its reported properties.",
+        page.Children.Add(CreateCard("DEVICE CONNECTION", "Native USB / Plug-and-Play",
+            "USB hardware is discovered directly through Windows Plug-and-Play. ADB, USB Debugging and RSA authorization are not used.",
             selectedText, refresh));
-        page.Children.Add(CreateCard("READ-ONLY DIAGNOSTICS", "Protocol information",
-            "Only fixed, read-only property queries are issued. This page does not provide an unrestricted command terminal.",
+        page.Children.Add(CreateCard("USB PROTOCOL DIAGNOSTICS", "Read-only hardware inspection",
+            "Inspect the selected USB interface. Optional Fastboot queries run only if the device is already in Fastboot mode.",
             diagnostics, output));
 
         return CreateScrollPage(page);
