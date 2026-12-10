@@ -19,6 +19,13 @@ public sealed class WindowsPortableDeviceService : IDisposable
     };
 
     private const uint GenericRead = 0x80000000;
+    private const uint SecurityImpersonation = 2;
+    private const int HResultInsufficientBuffer = unchecked((int)0x8007007A);
+    private static readonly PortableDevicePropertyKey SecurityQualityOfServiceKey = new()
+    {
+        FormatId = new Guid("204D9F0C-2292-4080-9F42-40664E70F859"),
+        PropertyId = 8
+    };
     private readonly object _sync = new();
     private IPortableDeviceNative? _activeDevice;
     private IPortableDeviceValuesNative? _activeClientInfo;
@@ -194,6 +201,11 @@ public sealed class WindowsPortableDeviceService : IDisposable
                 var propertyResult = clientInfo.SetUnsignedIntegerValue(ref propertyKey, GenericRead);
                 if (propertyResult < 0)
                     Marshal.ThrowExceptionForHR(propertyResult);
+
+                var securityKey = SecurityQualityOfServiceKey;
+                var securityResult = clientInfo.SetUnsignedIntegerValue(ref securityKey, SecurityImpersonation);
+                if (securityResult < 0)
+                    Marshal.ThrowExceptionForHR(securityResult);
 
                 var deviceType = Type.GetTypeFromCLSID(PortableDeviceFtmClsid, throwOnError: true)!;
                 deviceObject = Activator.CreateInstance(deviceType)!;

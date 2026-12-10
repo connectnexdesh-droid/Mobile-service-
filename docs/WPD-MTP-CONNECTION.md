@@ -8,7 +8,7 @@ Mobile Service Pro v0.6.0 uses the Windows Portable Devices API for an actual MT
 2. Refresh and enumerate connected portable-device PnP identifiers.
 3. Retrieve friendly name, manufacturer and description.
 4. Create PortableDeviceValues client information.
-5. Set WPD_CLIENT_DESIRED_ACCESS to GENERIC_READ.
+5. Set WPD_CLIENT_DESIRED_ACCESS to GENERIC_READ and WPD_CLIENT_SECURITY_QUALITY_OF_SERVICE to SECURITY_IMPERSONATION.
 6. Create the free-threaded PortableDevice COM object.
 7. Call IPortableDevice::Open with the selected PnP identifier.
 8. Keep the session open until Disconnect, device removal or application shutdown.
