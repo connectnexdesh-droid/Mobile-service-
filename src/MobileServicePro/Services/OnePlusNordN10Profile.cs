@@ -46,7 +46,7 @@ public static class OnePlusNordN10Profile
             $"Model variant: {variant}\n" +
             $"Device codename: {codename ?? "Not identified"}\n" +
             "Platform: Qualcomm Snapdragon 690 5G\n" +
-            "Service status: ADB / Fastboot identification supported. Firmware flashing is locked until exact model, region, package integrity and loader compatibility are verified.\n" +
+            "Service status: Fastboot product-hint identification supported. Normal USB detection does not require ADB. Firmware flashing remains locked until exact model, region, package integrity and loader compatibility are verified.\n" +
             "Important: A Qualcomm 9008 / EDL connection alone does not prove the phone model.";
     }
 }
