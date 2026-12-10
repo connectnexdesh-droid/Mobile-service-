@@ -16,7 +16,8 @@ public static class OnePlusNordN10Profile
     {
         var model = device.Model?.Trim() ?? string.Empty;
         var product = device.Product?.Trim() ?? string.Empty;
-        var identity = $"{model} {product}";
+        var codenameValue = device.DeviceCodename?.Trim() ?? string.Empty;
+        var identity = $"{model} {product} {codenameValue}";
 
         var modelCode = Variants.Keys.FirstOrDefault(code =>
             identity.Contains(code, StringComparison.OrdinalIgnoreCase));
