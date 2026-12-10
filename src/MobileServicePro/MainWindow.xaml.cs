@@ -672,7 +672,8 @@ public partial class MainWindow : Window
 
         foreach (var child in children)
         {
-            child.Margin = new Thickness(0, 4, 0, 8);
+            if (child is FrameworkElement element)
+                element.Margin = new Thickness(0, 4, 0, 8);
             stack.Children.Add(child);
         }
 
