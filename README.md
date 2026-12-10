@@ -16,6 +16,7 @@ A Windows desktop service workstation for authorized Android device diagnostics,
 - Custom ROM installation for supported, bootloader-unlocked devices
 - Operation logs, progress reporting, and service reports
 - OEM-specific adapters where official, authorized protocols and signed loaders are available
+- Initial device profile: OnePlus Nord N10 5G (read-only ADB/Fastboot identification and Qualcomm 9008 EDL detection)
 
 ## Important compatibility note
 
