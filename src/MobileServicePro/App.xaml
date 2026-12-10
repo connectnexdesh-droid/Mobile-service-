@@ -1,0 +1,12 @@
+<Application x:Class="MobileServicePro.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             StartupUri="MainWindow.xaml">
+    <Application.Resources>
+        <SolidColorBrush x:Key="AppBackground" Color="#0B1220"/>
+        <SolidColorBrush x:Key="PanelBackground" Color="#111D30"/>
+        <SolidColorBrush x:Key="PanelBorder" Color="#24344B"/>
+        <SolidColorBrush x:Key="AccentBrush" Color="#4F8CFF"/>
+        <SolidColorBrush x:Key="MutedText" Color="#91A3BB"/>
+    </Application.Resources>
+</Application>
