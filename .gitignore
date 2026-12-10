@@ -1,0 +1,9 @@
+# Build outputs
+bin/
+obj/
+artifacts/
+publish/
+.vs/
+*.user
+*.suo
+*.log
