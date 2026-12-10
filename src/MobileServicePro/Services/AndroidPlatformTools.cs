@@ -43,22 +43,38 @@ public sealed class AndroidPlatformTools
                     var state = parts[1];
                     var values = ParseKeyValues(parts.Skip(2));
                     string? manufacturer = null;
+                    string? brand = null;
                     string? model = values.GetValueOrDefault("model");
                     string? product = values.GetValueOrDefault("product");
+                    string? deviceCodename = null;
                     string? board = null;
                     string? hardware = null;
                     string? androidVersion = null;
+                    string? apiLevel = null;
+                    string? buildId = null;
+                    string? securityPatch = null;
+                    string? cpuAbi = null;
+                    string? bootloader = null;
+                    string? baseband = null;
                     string? fingerprint = null;
 
                     if (state == "device")
                     {
                         var props = await ReadAdbPropertiesAsync(serial);
                         manufacturer = FirstValue(props, "ro.product.manufacturer", "ro.product.vendor.manufacturer");
+                        brand = FirstValue(props, "ro.product.brand", "ro.product.vendor.brand");
                         model ??= FirstValue(props, "ro.product.model", "ro.product.vendor.model");
-                        product ??= FirstValue(props, "ro.product.device", "ro.build.product");
+                        product ??= FirstValue(props, "ro.product.name", "ro.product.vendor.name");
+                        deviceCodename = FirstValue(props, "ro.product.device", "ro.product.vendor.device", "ro.build.product");
                         board = FirstValue(props, "ro.board.platform");
                         hardware = FirstValue(props, "ro.hardware");
                         androidVersion = FirstValue(props, "ro.build.version.release");
+                        apiLevel = FirstValue(props, "ro.build.version.sdk");
+                        buildId = FirstValue(props, "ro.build.id");
+                        securityPatch = FirstValue(props, "ro.build.version.security_patch");
+                        cpuAbi = FirstValue(props, "ro.product.cpu.abi");
+                        bootloader = FirstValue(props, "ro.bootloader");
+                        baseband = FirstValue(props, "gsm.version.baseband", "ro.boot.baseband");
                         fingerprint = FirstValue(props, "ro.build.fingerprint");
                     }
 
@@ -68,11 +84,19 @@ public sealed class AndroidPlatformTools
                         Mode = "ADB",
                         State = state,
                         Manufacturer = manufacturer,
+                        Brand = brand,
                         Model = model,
                         Product = product,
+                        DeviceCodename = deviceCodename,
                         Board = board,
                         Hardware = hardware,
                         AndroidVersion = androidVersion,
+                        AndroidApiLevel = apiLevel,
+                        BuildId = buildId,
+                        SecurityPatch = securityPatch,
+                        CpuAbi = cpuAbi,
+                        Bootloader = bootloader,
+                        Baseband = baseband,
                         BuildFingerprint = fingerprint
                     });
                 }
