@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using MobileServicePro.Models;
 
 namespace MobileServicePro.Services;
@@ -10,16 +11,28 @@ public static class DeviceProfileCatalog
         var hardware = device.Hardware ?? string.Empty;
         var identity = $"{board} {hardware}".ToLowerInvariant();
 
-        var chipsetHint =
-            identity.Contains("qcom") || identity.Contains("qualcomm") || identity.Contains("sm")
-                ? "Qualcomm platform hint"
-                : identity.Contains("mt") || identity.Contains("mediatek")
-                    ? "MediaTek platform hint"
-                    : identity.Contains("unisoc") || identity.Contains("sprd") || identity.Contains("ums")
-                        ? "Unisoc / Spreadtrum platform hint"
-                        : identity.Contains("exynos")
-                            ? "Samsung Exynos platform hint"
-                            : "Chipset family not identified";
+        var isQualcomm = identity.Contains("qcom")
+                         || identity.Contains("qualcomm")
+                         || identity.Contains("msm")
+                         || identity.Contains("sdm")
+                         || Regex.IsMatch(identity, @"\bsm\d{3,4}\b");
+
+        var isMediaTek = identity.Contains("mediatek")
+                         || Regex.IsMatch(identity, @"\bmt\d{3,4}\b");
+
+        var isUnisoc = identity.Contains("unisoc")
+                       || identity.Contains("sprd")
+                       || Regex.IsMatch(identity, @"\bums\d{3,4}\b");
+
+        var chipsetHint = isQualcomm
+            ? "Qualcomm platform hint"
+            : isMediaTek
+                ? "MediaTek platform hint"
+                : isUnisoc
+                    ? "Unisoc / Spreadtrum platform hint"
+                    : identity.Contains("exynos")
+                        ? "Samsung Exynos platform hint"
+                        : "Chipset family not identified";
 
         return
             $"Chipset / board hint: {chipsetHint}\n" +
