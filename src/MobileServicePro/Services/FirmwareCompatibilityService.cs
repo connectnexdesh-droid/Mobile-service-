@@ -26,7 +26,7 @@ public static class FirmwareCompatibilityService
             device.Model, device.DeviceCodename, device.Product, device.Board
         }
         .Where(x => !string.IsNullOrWhiteSpace(x))
-        .Select(x => x!.Trim())
+        .SelectMany(value => SplitIdentifiers(value!))
         .Distinct(StringComparer.OrdinalIgnoreCase)
         .ToArray();
 
@@ -39,8 +39,12 @@ public static class FirmwareCompatibilityService
             .Where(identifier => ContainsIdentifier(evidenceText, identifier))
             .ToArray();
 
-        var declared = package.DeclaredDeviceIds;
-        var conflicts = declared
+        var declared = package.DeclaredDeviceIds
+            .Where(id => id.Length >= 3)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        var conflicting = declared
             .Where(id => !identifiers.Any(deviceId =>
                 string.Equals(Normalize(deviceId), Normalize(id), StringComparison.OrdinalIgnoreCase)))
             .ToArray();
@@ -51,6 +55,7 @@ public static class FirmwareCompatibilityService
             $"Protocol candidate: {package.ProtocolCandidate}",
             $"Device mode: {device.Mode} / {device.State}",
             $"Exact model/codename evidence: {(matched.Length > 0 ? "candidate evidence found" : "not found")}",
+            $"Package-declared identifiers: {(declared.Length == 0 ? "none" : string.Join(", ", declared))}",
             "Region / carrier match: NOT VERIFIED",
             "OEM signature / package authenticity: NOT VERIFIED",
             "Partition map / image mapping: NOT VERIFIED",
@@ -61,11 +66,11 @@ public static class FirmwareCompatibilityService
         string status;
         string confidence;
 
-        if (declared.Length > 0 && conflicts.Length > 0 && matched.Length == 0)
+        if (declared.Length > 0 && conflicting.Length > 0 && matched.Length == 0)
         {
             status = "POTENTIAL DEVICE MISMATCH";
-            confidence = "Conflicting package identifiers";
-            checks.Add("The package declares device identifiers that do not match the selected device's reported identifiers.");
+            confidence = "Package identifiers conflict with selected device";
+            checks.Add("The package declares device identifiers that do not match the selected device's reported model, product, codename or board identifiers.");
         }
         else if (matched.Length > 0)
         {
@@ -80,10 +85,22 @@ public static class FirmwareCompatibilityService
             checks.Add("No exact model/codename match was found in the inspected package evidence.");
         }
 
-        checks.Add("Firmware writing is blocked in this build until a protocol-specific, OEM-authorized writer and complete validation are implemented.");
+        checks.Add("Firmware writing is blocked in this build. A protocol-specific, OEM-authorized writer and complete validation are not yet available.");
 
         return new FirmwareCompatibilityReport(
-            status, confidence, deviceIdentity, matched, conflicts, checks, false);
+            status, confidence, deviceIdentity, matched, conflicting, checks, false);
+    }
+
+    private static IEnumerable<string> SplitIdentifiers(string value)
+    {
+        var trimmed = value.Trim();
+        if (trimmed.Length >= 3)
+            yield return trimmed;
+
+        foreach (Match match in Regex.Matches(
+            trimmed, @"\b(BE\d{4}|KI\d{1,3}|X\d{3,}|CPH\d{3,}|RMX\d{3,}|SM-[A-Z0-9-]+|[A-Za-z][A-Za-z0-9_-]{3,})\b",
+            RegexOptions.IgnoreCase))
+            yield return match.Value;
     }
 
     private static bool ContainsIdentifier(string text, string identifier)
