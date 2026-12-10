@@ -29,6 +29,13 @@ public partial class MainWindow : Window
         Loaded += async (_, _) =>
         {
             AppendLog("Mobile Service Pro started.");
+            AppendLog("Preparing Android Platform-Tools...");
+            if (!_platformTools.ToolsReady)
+            {
+                await PlatformToolsInstaller.EnsureInstalledAsync(AppendLog);
+                _platformTools.RefreshToolPaths();
+            }
+            ToolStatusText.Text = _platformTools.ToolStatus;
             AppendLog("ADB / Fastboot integration initialized.");
             await RefreshDevicesAsync(showLog: true);
             _scanTimer.Start();
