@@ -150,7 +150,7 @@ public sealed class FirmwarePackageInspector
         if (declaredIds.Count == 0)
             warnings.Add("No explicit target device identifier was read from the inspected package metadata.");
 
-        if (!archiveOpened && extension is ".zip" or ".ozip" or ".ofp")
+        if (!archiveOpened && (extension is ".zip" or ".ozip" or ".ofp"))
             warnings.Add("Package internals remain unverified.");
 
         return new FirmwarePackageAnalysis(
