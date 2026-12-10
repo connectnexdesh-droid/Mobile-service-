@@ -40,7 +40,7 @@ Open `src/MobileServicePro/MobileServicePro.csproj` in Visual Studio 2022 or bui
 dotnet publish src/MobileServicePro/MobileServicePro.csproj -c Release -r win-x64 --self-contained true
 ```
 
-For device detection, place the official Google `adb.exe` and `fastboot.exe` in a `platform-tools` folder beside the published application, or make them available on PATH.
+On first launch, the application attempts to download the official Google Android SDK Platform-Tools over HTTPS and install them under `%LOCALAPPDATA%\\MobileServicePro\\platform-tools`. If the PC is offline or the download is blocked, place the official `adb.exe`, `fastboot.exe`, and their companion DLLs in a `platform-tools` folder beside the application, or add Platform-Tools to PATH.
 
 ## License
 
