@@ -1,61 +1,56 @@
 # Mobile Service Pro — Universal Android Workstation
 
-A modular Windows desktop workstation for Android device identification, USB protocol discovery, ADB / Fastboot diagnostics and future model-specific firmware servicing.
+A Windows desktop application for multi-brand Android device identification, USB protocol discovery, ADB / Fastboot diagnostics and future model-specific firmware servicing.
 
 ## Current release
 
-**0.2.0 — Universal detection foundation**
+**0.3.0 — Functional navigation and advanced device identification**
 
-The application is designed to cover multiple Android manufacturers through separate protocol adapters. It does not claim that every phone can be flashed with one universal method. ADB, Fastboot, Qualcomm EDL, MediaTek BROM / Preloader, Samsung Download Mode and Unisoc download interfaces use different protocols, firmware formats and authorization requirements.
+### Functional sidebar pages
 
-## Current capabilities
+- **Overview:** USB / ADB / Fastboot status, protocol catalog and operation console.
+- **Device Manager:** Connected-device table, automatic brand/model hints and advanced Android properties.
+- **Firmware Center:** Local firmware-file inspection and SHA-256 calculation. This is not a signature or compatibility verification and does not flash the device.
+- **Recovery Tools:** Mode-aware reboot to system, bootloader and recovery where supported.
+- **ADB / Fastboot:** Fixed, read-only property checks. No unrestricted shell terminal.
+- **Service Logs:** Live session log viewer and clear action.
 
-- Windows 10 / 11 x64 desktop application
-- Automatic official Google Android Platform-Tools setup on first launch
-- ADB device discovery and basic Android property reading
-- Fastboot device discovery and product query
-- Reboot to system, bootloader and recovery where the connected mode permits
-- Windows USB hardware interface scan
-- Qualcomm 9008 EDL candidate detection
-- MediaTek USB, Samsung USB, Unisoc / Spreadtrum and Huawei USB interface hints
-- Protocol engine status catalog
-- OnePlus Nord N10 5G read-only device profile
-- Operation console and periodic device scan
+### Device information
 
-## Manufacturer coverage
+For authorized ADB devices, the application reads reported Android properties including:
+- Manufacturer, brand, model and product/codename
+- Board and hardware identifiers
+- Android release and API level
+- Build ID and build fingerprint
+- Android security patch level
+- CPU ABI, bootloader and baseband strings
 
-The universal design can add device profiles and protocol adapters for Samsung, Xiaomi / Redmi / POCO, OnePlus, OPPO, Vivo / iQOO, Realme, Motorola, Google Pixel, Nokia, Tecno, Infinix, itel, Huawei, Honor, ASUS, Sony and other Android manufacturers.
+Brand recognition includes common identifiers for Samsung, Xiaomi / Redmi / POCO, OnePlus, OPPO, vivo / iQOO, realme, Google Pixel, Motorola, Huawei, HONOR, TECNO, Infinix, itel, Nokia / HMD, ASUS and Sony.
 
-**Brand recognition is not the same as firmware support.** A manufacturer may use multiple chipsets and service protocols across different models. Each firmware-writing workflow must be validated against the exact model, regional / carrier variant, partition map and authorized loader.
+**Recognition uses properties reported by Android. It is not independent hardware attestation and does not establish firmware compatibility.** Fastboot-only devices may report fewer details.
 
-## Protocol roadmap
+## Universal protocol design
+
+Different manufacturers and chipsets use different service protocols. The application does not claim that every Android device can be flashed using one universal method.
 
 | Protocol / service mode | Current status |
 |---|---|
-| ADB | Available: discovery, properties, supported reboot actions |
-| Fastboot | Available: discovery, product query, reboot |
-| Qualcomm EDL (9008) | Read-only USB detection; no firmware writer |
-| MediaTek BROM / Preloader | USB vendor hint only; no Download Agent or writer |
-| Samsung Download Mode | Samsung USB interface hint only; no Odin/Heimdall writer |
+| ADB | Device discovery, advanced properties, supported reboot actions and read-only checks |
+| Fastboot | Device discovery, product query, reboot and read-only checks |
+| Qualcomm EDL (9008) | Read-only USB detection; no programmer or firmware writer |
+| MediaTek BROM / Preloader | USB vendor detection hint only; no Download Agent or firmware writer |
+| Samsung Download Mode | Samsung USB interface hint only; no Odin / Heimdall writer |
 | Unisoc / Spreadtrum | USB interface hint only; no download writer |
-| Huawei / HiSilicon | USB interface hint only; no proprietary service writer |
-| Stock firmware / custom ROM | Not enabled globally; future device-specific validation modules |
+| Huawei / HiSilicon | USB identification hint only; no proprietary service writer |
+| Firmware / custom ROM | File inspection and SHA-256 only; no flashing |
 
 ## Safety and authorization
 
-Use the software only on devices you own or are explicitly authorized to service. Firmware writes can erase data or permanently damage a device if the model, package, partition map or loader is wrong.
+Use the application only on devices you own or are authorized to service. Firmware writes can erase data or permanently damage a device if the model, region, package, partition map or loader is wrong.
 
-Before enabling a firmware writer, a protocol adapter must validate:
-- Exact model and regional / carrier variant
-- Firmware provenance, package integrity and signatures where applicable
-- Device mode, bootloader state and rollback constraints
-- Partition map and image-to-partition mapping
-- Required OEM-authorized signed loader / Download Agent
-- Battery, cable and connection stability
-- Data-loss consequences and a documented recovery path
-- Explicit user confirmation
+Before any future firmware writer is enabled, a protocol adapter must validate exact model and region, firmware provenance and integrity, signatures where applicable, partition mapping, OEM authorization, rollback constraints, connection stability, data-loss consequences and a documented recovery path.
 
-This project will not implement FRP, Google-account, activation-lock, screen-lock or other security-control bypasses; IMEI / serial alteration; or unauthorized bootloader / secure-boot circumvention. Official OEM-supported recovery and unlock procedures may be documented where appropriate.
+This project will not implement FRP, Google-account, activation-lock or screen-lock bypass; IMEI / serial alteration; or unauthorized bootloader / secure-boot circumvention. Official OEM-supported recovery procedures may be documented where appropriate.
 
 ## Build
 
@@ -64,13 +59,13 @@ Requirements:
 - .NET 8 SDK
 - Internet connection on first launch to retrieve official Google Android Platform-Tools, or manually installed ADB / Fastboot tools
 
-Open `src/MobileServicePro/MobileServicePro.csproj` in Visual Studio 2022 or build with:
+Build:
 
 ```powershell
 dotnet publish src/MobileServicePro/MobileServicePro.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/win-x64
 ```
 
-On first launch, the application attempts to download the official Google Android SDK Platform-Tools over HTTPS and install them under `%LOCALAPPDATA%\\MobileServicePro\\platform-tools`.
+On first launch, the application attempts to download official Google Android SDK Platform-Tools over HTTPS and install them under `%LOCALAPPDATA%\\MobileServicePro\\platform-tools`.
 
 ## Documentation
 
