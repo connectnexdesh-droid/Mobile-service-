@@ -1,6 +1,6 @@
 # Mobile Service Pro — ADB-Free Native USB Workstation
 
-**0.5.0 — Native USB connection (ADB-free)**
+**0.5.0 — Native USB connection (ADB-free; Windows PnP)**
 
 Mobile Service Pro detects Android phone USB interfaces directly through Windows Plug-and-Play. USB Debugging can remain OFF. No ADB installation, daemon, RSA authorization or ADB command is used.
 
