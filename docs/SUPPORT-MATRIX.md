@@ -1,47 +1,31 @@
 # Android protocol support matrix
 
-Mobile Service Pro uses a multi-protocol design. Android manufacturers do not share one universal firmware flashing protocol. A USB vendor ID or a model name alone is never enough to authorize a firmware write.
+## Version 0.3.0
 
-## Current protocol status
+| Area | Current status |
+|---|---|
+| Sidebar navigation | Functional: Overview, Device Manager, Firmware Center, Recovery Tools, ADB / Fastboot, Service Logs |
+| Device Manager | Live ADB / Fastboot list, model/brand hints, advanced reported Android properties |
+| Firmware Center | Local file selection, file size and SHA-256 fingerprint; no signature or compatibility verification |
+| Recovery Tools | ADB / Fastboot reboot actions where supported |
+| ADB / Fastboot | Fixed read-only property and product checks |
+| Service Logs | Live in-memory session log and clear |
+| Qualcomm EDL | Read-only USB 9008 detection |
+| MediaTek | USB VID hint only |
+| Samsung | USB vendor interface hint only |
+| Unisoc | USB interface hint only |
+| Huawei | USB interface hint only |
 
-| Protocol / interface | Current status | What the application does |
-|---|---|---|
-| ADB | Available | Lists authorized / unauthorized devices, reads basic Android properties and offers supported reboot actions |
-| Fastboot | Available | Lists devices, queries product and supports reboot |
-| Qualcomm EDL | Read-only detection | Detects USB VID/PID 05C6:9008; does not identify the handset or provide a programmer |
-| MediaTek BROM / Preloader | Detection hint | Recognizes MediaTek USB vendor interfaces; does not prove active BROM / Preloader mode and does not include a Download Agent |
-| Samsung Download Mode | Detection hint | Recognizes Samsung USB interfaces; does not prove Download Mode and does not include an Odin / Heimdall flashing workflow |
-| Unisoc / Spreadtrum | Detection hint | Recognizes common USB vendor / device names; does not implement a download protocol |
-| Huawei / HiSilicon | USB identification hint | Recognizes Huawei USB interfaces; no proprietary service protocol is implemented |
-| Fastboot firmware packages | Not enabled for writing | Package parsing and exact product / partition compatibility validation are required first |
-| Custom ROM / recovery packages | Not enabled for writing | Requires exact model support, bootloader state and package-specific installation instructions |
+## Automatic recognition
 
-## Manufacturer profiles
+ADB-authorized devices may report manufacturer, brand, model, product/codename, board, hardware, Android release, API level, build ID, security patch, CPU ABI, bootloader, baseband and build fingerprint.
 
-The architecture can host profiles for Samsung, Xiaomi / Redmi / POCO, OnePlus, OPPO, Vivo / iQOO, Realme, Motorola, Google Pixel, Nokia, Tecno, Infinix, itel, Huawei, Honor, ASUS, Sony and other Android manufacturers.
+Brand recognition is property-based. Properties can be absent, vendor-modified or spoofed. A model recognition result is not independent proof of hardware identity.
 
-A profile identifies model-specific facts; it does not imply that every servicing operation is supported.
+Fastboot-only devices generally expose fewer properties. The app does not attempt to unlock the bootloader or bypass OEM authorization.
 
-## Current device profile
+## Firmware writing
 
-The OnePlus Nord N10 5G read-only profile recognizes reported identifiers for BE2025, BE2026, BE2028 and BE2029 and the billie8 / billie8t product family. Treat catalogue mappings as hints only. Verify the actual carrier, sales region and installed software.
+No firmware-writing workflow is enabled in this release. Before a write operation can be implemented, the corresponding protocol adapter must verify the exact model and regional/carrier variant, package source and integrity, signature status where applicable, partition layout, OEM-authorized loader, anti-rollback state, data-loss implications and recovery path.
 
-See [ONEPLUS-NORD-N10-5G.md](ONEPLUS-NORD-N10-5G.md).
-
-## Requirements before enabling any firmware writer
-
-- Exact model number, hardware revision and regional / carrier variant
-- Verified firmware source, package integrity and signature status
-- Correct firmware branch and anti-rollback compatibility
-- Device mode and bootloader / OEM authorization state
-- Exact partition layout and image mapping
-- Correct OEM-authorized signed programmer / Download Agent when required
-- Stable USB connection and sufficient battery
-- Clear warning about data erasure and possible device damage
-- Documented recovery path and explicit confirmation
-
-Unsupported combinations must be blocked with a clear explanation rather than guessed.
-
-## Out of scope
-
-FRP / account / activation-lock / screen-lock bypass, IMEI or serial alteration, and unauthorized secure-boot or bootloader circumvention are not supported.
+Unsupported device/package combinations must be blocked rather than guessed.
