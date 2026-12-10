@@ -15,6 +15,7 @@
             <Setter Property="HorizontalContentAlignment" Value="Left"/>
             <Setter Property="FontSize" Value="14"/>
             <Setter Property="Margin" Value="0,3"/>
+            <Setter Property="Cursor" Value="Hand"/>
         </Style>
         <Style x:Key="ActionButton" TargetType="Button">
             <Setter Property="Background" Value="#2459B8"/>
@@ -47,19 +48,19 @@
                         </StackPanel>
                     </Border>
                     <TextBlock Text="WORKSPACE" Foreground="#71849E" FontSize="10" FontWeight="Bold" Margin="8,0,0,10"/>
-                    <Button Content="◈   Overview" Style="{StaticResource NavButton}"/>
-                    <Button Content="▣   Device Manager" Style="{StaticResource NavButton}"/>
-                    <Button Content="⬇   Firmware Center" Style="{StaticResource NavButton}"/>
-                    <Button Content="⟳   Recovery Tools" Style="{StaticResource NavButton}"/>
-                    <Button Content="⌘   ADB / Fastboot" Style="{StaticResource NavButton}"/>
-                    <Button Content="≡   Service Logs" Style="{StaticResource NavButton}"/>
+                    <Button x:Name="OverviewNavButton" Content="◈   Overview" Style="{StaticResource NavButton}" Click="OverviewNavButton_Click"/>
+                    <Button x:Name="DeviceManagerNavButton" Content="▣   Device Manager" Style="{StaticResource NavButton}" Click="DeviceManagerNavButton_Click"/>
+                    <Button x:Name="FirmwareCenterNavButton" Content="⬇   Firmware Center" Style="{StaticResource NavButton}" Click="FirmwareCenterNavButton_Click"/>
+                    <Button x:Name="RecoveryToolsNavButton" Content="⟳   Recovery Tools" Style="{StaticResource NavButton}" Click="RecoveryToolsNavButton_Click"/>
+                    <Button x:Name="AdbFastbootNavButton" Content="⌘   ADB / Fastboot" Style="{StaticResource NavButton}" Click="AdbFastbootNavButton_Click"/>
+                    <Button x:Name="ServiceLogsNavButton" Content="≡   Service Logs" Style="{StaticResource NavButton}" Click="ServiceLogsNavButton_Click"/>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom">
                     <Border Background="#142238" CornerRadius="10" Padding="12">
                         <StackPanel>
                             <TextBlock Text="SERVICE STATUS" Foreground="#8297B2" FontSize="10" FontWeight="Bold"/>
                             <TextBlock Text="Local workstation" Foreground="#DCE7F5" FontSize="12" Margin="0,5,0,0"/>
-                            <TextBlock Text="Build 0.2.0 · Universal Preview" Foreground="#8297B2" FontSize="10" Margin="0,3,0,0"/>
+                            <TextBlock Text="Build 0.3.0 · Universal Workstation" Foreground="#8297B2" FontSize="10" Margin="0,3,0,0"/>
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -74,15 +75,16 @@
 
             <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,24">
                 <StackPanel DockPanel.Dock="Left">
-                    <TextBlock Text="Universal Android Service Dashboard" FontSize="25" FontWeight="Bold"/>
-                    <TextBlock Text="Multi-brand USB detection, diagnostics and protocol-specific servicing." Foreground="#91A3BB" FontSize="13" Margin="0,5,0,0"/>
+                    <TextBlock x:Name="PageTitleText" Text="Universal Android Service Dashboard" FontSize="25" FontWeight="Bold"/>
+                    <TextBlock x:Name="PageSubtitleText" Text="Multi-brand USB detection, diagnostics and protocol-specific servicing." Foreground="#91A3BB" FontSize="13" Margin="0,5,0,0"/>
                 </StackPanel>
                 <Border DockPanel.Dock="Right" Background="#142B27" BorderBrush="#245B4A" BorderThickness="1" CornerRadius="18" Padding="12,7" VerticalAlignment="Center">
                     <TextBlock x:Name="ConnectionStatusText" Text="●  USB SCAN READY" Foreground="#7DE0B3" FontSize="11" FontWeight="Bold"/>
                 </Border>
             </DockPanel>
 
-            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <ContentControl x:Name="PageHost" Grid.Row="1">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel>
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -197,7 +199,8 @@
                     <TextBlock Text="Safety: Use only on devices you own or are authorized to service. Firmware flashing may erase data or damage a device."
                                Foreground="#8294AA" FontSize="10" TextWrapping="Wrap" Margin="2,16,2,8"/>
                 </StackPanel>
-            </ScrollViewer>
+                </ScrollViewer>
+            </ContentControl>
         </Grid>
     </Grid>
 </Window>
