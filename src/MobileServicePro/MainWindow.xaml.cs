@@ -10,6 +10,7 @@ namespace MobileServicePro;
 public partial class MainWindow : Window
 {
     private readonly AndroidPlatformTools _platformTools = new();
+    private readonly QualcommEdlDetector _edlDetector = new();
     private readonly ObservableCollection<AndroidDevice> _devices = [];
     private readonly DispatcherTimer _scanTimer;
 
@@ -55,6 +56,7 @@ public partial class MainWindow : Window
         {
             var previousSerial = SelectedDevice?.Serial;
             var found = await _platformTools.GetConnectedDevicesAsync();
+            var edlScan = await _edlDetector.ScanAsync();
 
             _devices.Clear();
             foreach (var device in found)
@@ -65,17 +67,37 @@ public partial class MainWindow : Window
             if (DeviceComboBox.SelectedItem is null && _devices.Count > 0)
                 DeviceComboBox.SelectedIndex = 0;
 
-            DeviceCountText.Text = $"{_devices.Count} device(s)";
-            ConnectionStatusText.Text = _devices.Count > 0 ? "●  DEVICE DETECTED" : "●  WAITING FOR USB";
+            DeviceCountText.Text = $"{_devices.Count} ADB/Fastboot device(s)";
+            ConnectionStatusText.Text = _devices.Count > 0
+                ? "●  DEVICE DETECTED"
+                : edlScan.HasDevices ? "●  QUALCOMM EDL DETECTED" : "●  WAITING FOR USB";
             ToolStatusText.Text = _platformTools.ToolStatus;
+            EdlStatusText.Text = edlScan.Error is not null
+                ? "Qualcomm EDL: Detection unavailable"
+                : edlScan.HasDevices
+                    ? $"Qualcomm EDL: {edlScan.DeviceNames.Count} device(s) detected — model not verified"
+                    : "Qualcomm EDL: Not detected";
 
             if (_devices.Count == 0)
-                DeviceDetailsText.Text = "No Android device detected. Check the USB cable, USB mode, drivers, and whether USB debugging or Fastboot mode is enabled.";
+            {
+                DeviceDetailsText.Text = edlScan.HasDevices
+                    ? "Qualcomm 9008 device detected:\n" +
+                      string.Join("\n", edlScan.DeviceNames) +
+                      "\n\nThis is a generic Qualcomm EDL connection. It does not independently identify the handset as a OnePlus Nord N10 5G. No firmware operation is enabled."
+                    : "No Android ADB / Fastboot device detected. Check the USB cable, USB mode, drivers, and whether USB debugging or Fastboot mode is enabled.";
+            }
 
             if (showLog)
+            {
                 AppendLog(_devices.Count == 0
                     ? "No ADB or Fastboot device detected."
-                    : $"Detected {_devices.Count} device(s).");
+                    : $"Detected {_devices.Count} ADB/Fastboot device(s).");
+
+                if (edlScan.HasDevices)
+                    AppendLog($"Qualcomm 9008 EDL detected ({edlScan.DeviceNames.Count}). Phone model is not verified by this USB identifier.");
+                else if (edlScan.Error is not null)
+                    AppendLog($"Qualcomm EDL scan unavailable: {edlScan.Error}");
+            }
         }
         catch (Exception ex)
         {
@@ -91,7 +113,12 @@ public partial class MainWindow : Window
     private void DeviceComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (SelectedDevice is { } device)
-            DeviceDetailsText.Text = device.Details;
+        {
+            var profile = OnePlusNordN10Profile.Describe(device);
+            DeviceDetailsText.Text = profile is null
+                ? device.Details
+                : $"{device.Details}\n\n{profile}";
+        }
     }
 
     private async void RefreshButton_Click(object sender, RoutedEventArgs e) =>
