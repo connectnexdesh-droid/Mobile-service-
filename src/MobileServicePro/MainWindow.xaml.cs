@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Controls;
@@ -652,13 +653,13 @@ public partial class MainWindow : Window
     private static StackPanel CreatePageStack() =>
         new() { Margin = new Thickness(0, 0, 8, 12) };
 
-    private static ScrollViewer CreateScrollPage(UIElement content) =>
-        new()
-        {
-            Content = content,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
-        };
+    private static ScrollViewer CreateScrollPage(UIElement content)
+    {
+        var viewer = new ScrollViewer { Content = content };
+        ScrollViewer.SetVerticalScrollBarVisibility(viewer, ScrollBarVisibility.Auto);
+        ScrollViewer.SetHorizontalScrollBarVisibility(viewer, ScrollBarVisibility.Disabled);
+        return viewer;
+    }
 
     private static Border CreateCard(string kicker, string title, string description, params UIElement[] children)
     {
