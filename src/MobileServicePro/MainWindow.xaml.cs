@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -17,6 +18,7 @@ public partial class MainWindow : Window
     private readonly AndroidPlatformTools _platformTools = new();
     private readonly UsbHardwareScanner _usbHardwareScanner = new();
     private readonly UsbDeviceChangeMonitor _usbChangeMonitor = new();
+    private readonly WindowsPortableDeviceService _portableDeviceService = new();
     private readonly FirmwarePackageInspector _firmwarePackageInspector = new();
     private IReadOnlyList<UsbHardwareDevice> _lastUsbInterfaces = [];
     private FirmwarePackageAnalysis? _lastFirmwareAnalysis;
@@ -27,6 +29,9 @@ public partial class MainWindow : Window
     private bool _isScanning;
     private string? _selectedFirmwarePath;
     private TextBlock? _deviceManagerDetailsText;
+    private Button? _connectMtpButton;
+    private Button? _disconnectMtpButton;
+    private string? _lastAutoConnectAttemptId;
 
     private AndroidDevice? SelectedDevice => DeviceComboBox.SelectedItem as AndroidDevice;
 
@@ -63,10 +68,12 @@ public partial class MainWindow : Window
             _scanTimer.Start();
         };
 
-        Closed += (_, _) =>
+        Closed += async (_, _) =>
         {
             _scanTimer.Stop();
             _usbChangeMonitor.Dispose();
+            await _portableDeviceService.DisconnectAsync();
+            _portableDeviceService.Dispose();
         };
     }
 
@@ -174,8 +181,40 @@ public partial class MainWindow : Window
         try
         {
             var previousSerial = SelectedDevice?.Serial;
-            var usbInterfaces = await _usbHardwareScanner.ScanAsync();
+            var hardwareInterfaces = await _usbHardwareScanner.ScanAsync();
+            var portableDevices = await _portableDeviceService.EnumerateAsync();
+            var usbInterfaces = hardwareInterfaces
+                .Concat(portableDevices.Select(CreatePortableDeviceUsbDevice))
+                .GroupBy(d => d.PnpDeviceId, StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.Last())
+                .ToArray();
             _lastUsbInterfaces = usbInterfaces;
+
+            if (_portableDeviceService.IsConnected &&
+                !portableDevices.Any(d => string.Equals(
+                    d.PnpDeviceId, _portableDeviceService.ConnectedDeviceId,
+                    StringComparison.OrdinalIgnoreCase)))
+            {
+                await _portableDeviceService.DisconnectAsync();
+                AppendLog("MTP session closed because its portable device is no longer enumerated.");
+            }
+
+            if (portableDevices.Count == 0)
+                _lastAutoConnectAttemptId = null;
+
+            if (portableDevices.Count == 1 && !_portableDeviceService.IsConnected)
+            {
+                var candidate = portableDevices[0];
+                if (!string.Equals(_lastAutoConnectAttemptId, candidate.PnpDeviceId, StringComparison.OrdinalIgnoreCase))
+                {
+                    _lastAutoConnectAttemptId = candidate.PnpDeviceId;
+                    var autoConnect = await _portableDeviceService.ConnectReadOnlyAsync(candidate.PnpDeviceId);
+                    AppendLog(autoConnect.Success
+                        ? $"Automatic MTP connection: {autoConnect.Message}"
+                        : $"MTP device detected, but automatic connection was not completed: {autoConnect.Message}");
+                }
+            }
+
             var fastbootDevices = await _platformTools.GetFastbootDevicesAsync();
 
             _devices.Clear();
@@ -197,16 +236,19 @@ public partial class MainWindow : Window
             UsbDeviceListBox.Items.Clear();
             foreach (var usbDevice in usbInterfaces)
                 UsbDeviceListBox.Items.Add(usbDevice.DisplayName);
-            if (usbInterfaces.Count == 0)
+            if (usbInterfaces.Length == 0)
                 UsbDeviceListBox.Items.Add("No recognized phone/service USB interface. Use a USB data cable, not a charge-only cable.");
 
             var hasQualcommEdl = usbInterfaces.Any(d => d.Protocol.StartsWith("Qualcomm EDL", StringComparison.OrdinalIgnoreCase));
             var hasMtk = usbInterfaces.Any(d => d.Protocol.StartsWith("MediaTek", StringComparison.OrdinalIgnoreCase));
             var hasSamsung = usbInterfaces.Any(d => d.Protocol.StartsWith("Samsung", StringComparison.OrdinalIgnoreCase));
             var hasUnisoc = usbInterfaces.Any(d => d.Protocol.StartsWith("Unisoc", StringComparison.OrdinalIgnoreCase));
+            var hasMtp = portableDevices.Count > 0;
 
             DeviceCountText.Text = $"{_devices.Count} USB connection(s)";
-            ConnectionStatusText.Text = _devices.Count > 0 ? "●  USB DEVICE CONNECTED" : "●  WAITING FOR USB";
+            ConnectionStatusText.Text = _portableDeviceService.IsConnected
+                ? "●  MTP SESSION CONNECTED"
+                : _devices.Count > 0 ? "●  USB DEVICE CONNECTED" : "●  WAITING FOR USB";
             ToolStatusText.Text = _platformTools.ToolStatus;
             EdlStatusText.Text = hasQualcommEdl
                 ? "Qualcomm EDL: 9008 interface detected — exact model not verified"
@@ -217,29 +259,33 @@ public partial class MainWindow : Window
             else
             {
                 var hints = new List<string>();
+                if (hasMtp) hints.Add($"Windows MTP/WPD device(s): {portableDevices.Count}");
                 if (hasQualcommEdl) hints.Add("Qualcomm 9008 EDL candidate");
                 if (hasMtk) hints.Add("MediaTek USB candidate");
                 if (hasSamsung) hints.Add("Samsung USB interface");
                 if (hasUnisoc) hints.Add("Unisoc / Spreadtrum USB candidate");
 
                 DeviceDetailsText.Text = hints.Count > 0
-                    ? "Detected native USB service interface(s):\n• " + string.Join("\n• ", hints) + "\n\nThese are hardware/protocol hints only. No ADB connection is used."
+                    ? "Detected native USB interface(s):\n• " + string.Join("\n• ", hints) + "\n\nMTP can establish a read-only Windows Portable Devices session. No ADB protocol is used."
                     : _devices.Count > 0
                         ? "USB device detected. Select it to inspect the Windows Plug-and-Play identifiers."
-                        : "Connect a phone using a USB data cable. USB Debugging can remain OFF. The phone must expose an MTP/portable-device or supported service interface in Windows.";
+                        : "Connect a phone using a USB data cable. Keep USB Debugging OFF and select File Transfer (MTP) on the phone when available.";
 
                 if (_deviceManagerDetailsText is not null)
                     _deviceManagerDetailsText.Text = _devices.Count > 0
-                        ? "Select a detected USB device to inspect its hardware descriptors."
-                        : "No USB phone or supported service interface detected.";
+                        ? "Select a device to inspect its USB descriptors and MTP connection status."
+                        : "No USB phone or supported portable-device interface detected.";
             }
 
+            UpdateMtpActionButtons();
             RefreshEngineCatalog();
             if (showLog)
             {
-                AppendLog(_devices.Count == 0 ? "No supported USB phone/service interface detected." : $"Detected {_devices.Count} USB connection(s).");
+                AppendLog(_devices.Count == 0 ? "No supported USB phone/service interface detected." : $"Detected {_devices.Count} USB interface(s).");
                 foreach (var usbDevice in usbInterfaces)
                     AppendLog($"{usbDevice.Protocol}: {usbDevice.Name} — VID/PID {usbDevice.VendorId ?? "?"}:{usbDevice.ProductId ?? "?"} — {usbDevice.StatusNote}");
+                foreach (var portableDevice in portableDevices)
+                    AppendLog($"Windows Portable Devices: {portableDevice.FriendlyName} — {portableDevice.Manufacturer ?? "Manufacturer not reported"}.");
                 foreach (var fastbootDevice in fastbootDevices)
                     AppendLog($"Fastboot client detected product {fastbootDevice.Product ?? "unknown"}.");
             }
@@ -254,6 +300,29 @@ public partial class MainWindow : Window
             RefreshButton.IsEnabled = true;
             _isScanning = false;
         }
+    }
+
+    private static UsbHardwareDevice CreatePortableDeviceUsbDevice(PortableDeviceInfo device)
+    {
+        var usbId = Regex.Match(device.PnpDeviceId,
+            @"VID_(?<vid>[0-9A-F]{4})&PID_(?<pid>[0-9A-F]{4})",
+            RegexOptions.IgnoreCase);
+        var vendorId = usbId.Success ? usbId.Groups["vid"].Value.ToUpperInvariant() : null;
+        var productId = usbId.Success ? usbId.Groups["pid"].Value.ToUpperInvariant() : null;
+
+        return new UsbHardwareDevice(
+            device.FriendlyName,
+            device.PnpDeviceId,
+            "MTP / WPD",
+            $"Enumerated by Windows Portable Devices. {device.Description ?? "Portable-device interface available."} Read-only MTP session is supported; ADB is not used.",
+            device.Manufacturer,
+            vendorId,
+            productId,
+            "WPD",
+            "WPD",
+            "Connected",
+            0,
+            device.Manufacturer);
     }
 
     private static AndroidDevice CreateUsbDevice(UsbHardwareDevice usbDevice) => new()
@@ -282,15 +351,25 @@ public partial class MainWindow : Window
             ? $"{device.Details}\n\n{DeviceProfileCatalog.Describe(device)}"
             : $"{device.Details}\n\n{DeviceProfileCatalog.Describe(device)}\n\n{profile}";
 
+        var devicePnpId = device.PnpDeviceId ?? device.Serial;
+        if (device.Mode == "MTP / WPD")
+        {
+            details += _portableDeviceService.IsConnected &&
+                       string.Equals(_portableDeviceService.ConnectedDeviceId, devicePnpId, StringComparison.OrdinalIgnoreCase)
+                ? "\n\nMTP SESSION: CONNECTED — READ-ONLY"
+                : "\n\nMTP SESSION: AVAILABLE — select Connect MTP to open a read-only session.";
+        }
         DeviceDetailsText.Text = details;
         if (_deviceManagerDetailsText is not null)
             _deviceManagerDetailsText.Text = details;
+        UpdateMtpActionButtons();
     }
 
     private void DeviceComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (SelectedDevice is { } device)
             UpdateDeviceDetails(device);
+        UpdateMtpActionButtons();
     }
 
     private async void RefreshButton_Click(object sender, RoutedEventArgs e) =>
@@ -370,23 +449,68 @@ public partial class MainWindow : Window
         _deviceManagerDetailsText.TextWrapping = TextWrapping.Wrap;
         _deviceManagerDetailsText.LineHeight = 21;
 
+        _connectMtpButton = CreateButton("Connect MTP (Read-only)", true);
+        _connectMtpButton.Click += async (_, _) => await ConnectSelectedMtpAsync();
+        _disconnectMtpButton = CreateButton("Disconnect MTP", false);
+        _disconnectMtpButton.Click += async (_, _) => await DisconnectMtpAsync();
+
         deviceGrid.SelectionChanged += (_, _) =>
         {
             if (deviceGrid.SelectedItem is AndroidDevice selected)
             {
                 DeviceComboBox.SelectedItem = selected;
-                _deviceManagerDetailsText.Text = GetDeviceInformation(selected);
+                UpdateDeviceDetails(selected);
+                UpdateMtpActionButtons();
             }
         };
 
         page.Children.Add(CreateCard("CONNECTED USB DEVICES", "Native USB inventory",
             "Select a detected device to inspect its Windows Plug-and-Play name, manufacturer, USB VID/PID and driver status. USB Debugging is not required.",
             refresh, deviceGrid));
-        page.Children.Add(CreateCard("USB DEVICE INFORMATION", "Hardware descriptor analysis",
-            "Normal USB / MTP mode may not expose the exact handset model, chipset or Android build. Protocol-specific service modes provide additional information where supported.",
-            _deviceManagerDetailsText));
+        page.Children.Add(CreateCard("MTP DEVICE SESSION", "Direct Windows USB connection",
+            "When the phone exposes File Transfer (MTP), the app can open a read-only Windows Portable Devices session. Keep USB Debugging OFF; unlock the phone and select File Transfer (MTP) if required.",
+            _deviceManagerDetailsText, _connectMtpButton, _disconnectMtpButton));
+        UpdateMtpActionButtons();
 
         return CreateScrollPage(page);
+    }
+
+    private void UpdateMtpActionButtons()
+    {
+        if (_connectMtpButton is null || _disconnectMtpButton is null)
+            return;
+
+        var selectedIsMtp = SelectedDevice?.Mode == "MTP / WPD";
+        var selectedId = SelectedDevice?.PnpDeviceId ?? SelectedDevice?.Serial;
+        var sameDeviceConnected = _portableDeviceService.IsConnected &&
+            string.Equals(selectedId, _portableDeviceService.ConnectedDeviceId, StringComparison.OrdinalIgnoreCase);
+
+        _connectMtpButton.IsEnabled = selectedIsMtp && !sameDeviceConnected;
+        _disconnectMtpButton.IsEnabled = _portableDeviceService.IsConnected;
+    }
+
+    private async Task ConnectSelectedMtpAsync()
+    {
+        if (SelectedDevice is not { Mode: "MTP / WPD" } device)
+        {
+            AppendLog("Select a device listed as MTP / WPD before opening an MTP session.");
+            return;
+        }
+
+        var deviceId = device.PnpDeviceId ?? device.Serial;
+        var result = await _portableDeviceService.ConnectReadOnlyAsync(deviceId);
+        AppendLog(result.Message);
+        UpdateDeviceDetails(device);
+        UpdateMtpActionButtons();
+    }
+
+    private async Task DisconnectMtpAsync()
+    {
+        await _portableDeviceService.DisconnectAsync();
+        AppendLog("MTP read-only session disconnected.");
+        if (SelectedDevice is { } device)
+            UpdateDeviceDetails(device);
+        UpdateMtpActionButtons();
     }
 
     private string GetDeviceInformation(AndroidDevice device)

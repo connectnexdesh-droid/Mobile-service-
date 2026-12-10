@@ -60,7 +60,7 @@
                         <StackPanel>
                             <TextBlock Text="SERVICE STATUS" Foreground="#8297B2" FontSize="10" FontWeight="Bold"/>
                             <TextBlock Text="Local workstation" Foreground="#DCE7F5" FontSize="12" Margin="0,5,0,0"/>
-                            <TextBlock Text="Build 0.5.0 · ADB-free Native USB" Foreground="#8297B2" FontSize="10" Margin="0,3,0,0"/>
+                            <TextBlock Text="Build 0.6.0 · ADB-free MTP Connection" Foreground="#8297B2" FontSize="10" Margin="0,3,0,0"/>
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -101,7 +101,7 @@
                                 <ComboBox x:Name="DeviceComboBox" Height="42" Margin="0,15,0,10"
                                           Background="#192A42" Foreground="#E8EEF8" FontSize="13"
                                           SelectionChanged="DeviceComboBox_SelectionChanged"/>
-                                <TextBlock x:Name="DeviceDetailsText" Text="Connect an Android phone by USB. USB Protocols devices and additional USB service modes are scanned separately."
+                                <TextBlock x:Name="DeviceDetailsText" Text="Connect an Android phone using a USB data cable. Keep USB Debugging OFF; select File Transfer (MTP) on the phone to establish a read-only session."
                                            Foreground="#AFC0D5" FontSize="12" TextWrapping="Wrap" LineHeight="21" MinHeight="72"/>
                                 <TextBlock x:Name="ToolStatusText" Text="Native Windows USB detection ready." Foreground="#7187A3" FontSize="11" Margin="0,12,0,0"/>
                                 <TextBlock x:Name="EdlStatusText" Text="Qualcomm EDL: Checking..." Foreground="#D8B878" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"/>
@@ -115,7 +115,7 @@
                             <StackPanel>
                                 <TextBlock Text="QUICK ACTIONS" Foreground="#8FA3BD" FontSize="11" FontWeight="Bold"/>
                                 <TextBlock Text="Universal Protocol Actions" FontSize="19" FontWeight="SemiBold" Margin="0,9,0,5"/>
-                                <TextBlock Text="Only an already-connected Fastboot device supports remote reboot. Normal USB/MTP mode is detection-only." Foreground="#91A3BB" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,16"/>
+                                <TextBlock Text="MTP can open a read-only Windows device session. Fastboot reboot is available only when the phone is already in Fastboot mode." Foreground="#91A3BB" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,16"/>
                                 <WrapPanel>
                                     <Button Content="Fastboot Reboot" Style="{StaticResource ActionButton}" Click="FastbootRebootButton_Click"/>
                                 </WrapPanel>
@@ -162,7 +162,7 @@
                             <StackPanel>
                                 <TextBlock Text="01  DEVICE DIAGNOSTICS" Foreground="#77A8FF" FontSize="10" FontWeight="Bold"/>
                                 <TextBlock Text="Native USB Status" FontSize="15" FontWeight="SemiBold" Margin="0,8,0,4"/>
-                                <TextBlock Text="USB Protocols identity, board and Android build properties." Foreground="#91A3BB" FontSize="11" TextWrapping="Wrap"/>
+                                <TextBlock Text="Windows USB descriptors, MTP connection status and supported service-mode hints." Foreground="#91A3BB" FontSize="11" TextWrapping="Wrap"/>
                             </StackPanel>
                         </Border>
                         <Border Grid.Column="1" Background="#111D30" BorderBrush="#24344B" BorderThickness="1" CornerRadius="12" Padding="18" Margin="4,0">

@@ -9,7 +9,7 @@ public sealed class AndroidPlatformTools
     public bool FastbootReady => _fastbootPath is not null;
     public void RefreshToolPaths() => _fastbootPath = FindTool("fastboot");
     public string ToolStatus =>
-        $"Native USB detection: Windows Plug-and-Play | ADB: Not used | Fastboot: {(FastbootReady ? "Optional client ready" : "Optional client not installed")}";
+        $"Native USB: Windows Plug-and-Play | MTP: Windows Portable Devices API | ADB: Not used | Fastboot: {(FastbootReady ? "Optional client ready" : "Optional client not installed")}";
     public async Task<IReadOnlyList<AndroidDevice>> GetFastbootDevicesAsync()
     {
         var devices = new List<AndroidDevice>();

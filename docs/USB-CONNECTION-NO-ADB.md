@@ -1,27 +1,35 @@
-# Native USB connection — no ADB (v0.5.0)
+# Native USB and MTP connection — no ADB (v0.6.0)
+
+## User workflow
 
 1. Keep USB Debugging OFF.
 2. Connect the phone using a USB data cable.
-3. Windows enumerates a USB or MTP/Portable Device interface.
-4. Mobile Service Pro listens for Windows device arrival/removal events and automatically rescans.
-5. Device Manager shows the Windows-reported name, manufacturer, VID/PID, PnP class, device instance ID and driver status where available.
+3. Unlock the phone and select File Transfer (MTP) if Android asks for a USB mode.
+4. Windows enumerates the phone through Windows Portable Devices (WPD).
+5. Mobile Service Pro automatically scans and, when one MTP device is exposed, opens a read-only WPD session.
+6. If multiple MTP devices are present, select the required phone in Device Manager and click Connect MTP (Read-only).
+7. Use Disconnect MTP to close the session.
 
 No ADB daemon, ADB binary, RSA authorization or USB Debugging permission is used.
 
-## What can be identified
+## What the app does
 
-Windows Plug-and-Play may expose USB VID/PID, interface names, manufacturer strings, device instance IDs, PnP classes and driver status. Known service-mode identifiers can provide protocol hints, such as Qualcomm 05C6:9008 or MediaTek 0E8D.
+- Enumerates portable devices through IPortableDeviceManager.
+- Reads the Windows-reported friendly name, manufacturer and description.
+- Opens a connection through IPortableDevice::Open.
+- Requests GENERIC_READ through WPD_CLIENT_DESIRED_ACCESS.
+- Holds the WPD session until the user disconnects or the app closes.
 
-These identifiers do not independently prove exact handset model, chipset variant, region or firmware compatibility.
+The MTP session is a genuine Windows portable-device connection, but it is not an Android service/bootloader session. It does not grant root access, access to private app data, system partitions or firmware write capability.
 
 ## Limitations
 
 - A charge-only cable cannot create a data connection.
-- If the phone is in charge-only mode and Windows exposes no USB data interface, the app cannot identify it.
-- Normal MTP mode often does not expose exact model or Android properties.
-- Exact model identification requires a model/product descriptor or an additional supported service protocol.
+- If the phone is locked or configured not to expose MTP, Windows may not enumerate it.
+- Exact handset model, chipset, Android build and serial are not guaranteed to be exposed by MTP.
+- MTP does not replace Qualcomm EDL, MediaTek BROM/Preloader, Samsung Download Mode or Fastboot service protocols.
 - Fastboot is optional and only operates if the device has already entered Fastboot mode.
 - ADB is not used as a fallback.
-- EDL, MediaTek BROM/Preloader and Samsung Download Mode are detection-only in this release.
+- EDL, MediaTek BROM/Preloader and Samsung Download Mode remain detection-only.
 
-Never convert a VID/PID guess into an exact model match. When exact model evidence is unavailable, compatibility must remain **UNVERIFIED** and firmware writing must remain blocked.
+Never convert a VID/PID guess into an exact model match. When exact model evidence is unavailable, compatibility must remain UNVERIFIED and firmware writing must remain blocked.

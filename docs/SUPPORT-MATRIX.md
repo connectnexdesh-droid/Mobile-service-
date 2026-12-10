@@ -1,21 +1,26 @@
-# Android protocol and firmware support matrix — v0.5.0
+# Android protocol and firmware support matrix — v0.6.0
 
-## Native USB connection (ADB-free)
+## Native USB and MTP (ADB-free)
 
 | Feature | Status | Notes |
 |---|---|---|
 | Windows USB Plug-and-Play scan | Available | No ADB or USB Debugging required |
 | USB VID/PID | Available where exposed | Identifies interface, not exact handset model |
-| Manufacturer / friendly name | Available where exposed | Depends on Windows/OEM driver descriptor |
-| MTP / WPD detection | Available when Windows exposes it | Normal mode may expose only a portable-device interface |
+| Manufacturer / friendly name | Available where exposed | Windows/OEM descriptor data |
+| WPD/MTP device enumeration | Available | Uses Windows Portable Devices API |
+| WPD/MTP connection | Available | Opens a real IPortableDevice session |
+| MTP access level | Read-only | Requests GENERIC_READ; no device writes |
+| Automatic MTP connection | Available | Auto-connects one exposed MTP device; manual selection for multiple |
 | Arrival / removal notification | Available | Windows device-change events trigger a rescan |
 | Fallback scan | Available | Periodic scan remains active |
-| Exact handset model in normal USB mode | Not guaranteed | Standard USB/MTP descriptors may not expose it |
+| Exact handset model in normal USB/MTP mode | Not guaranteed | Standard descriptors may not expose it |
 | Android properties / build fingerprint | Not available without a supported protocol | No ADB property queries are made |
 | Fastboot | Optional | Used only when already in Fastboot mode |
 | ADB | Disabled / not used | No binary download, daemon, command or RSA authorization |
 
-A USB data cable and Windows-visible data interface are required. Charge-only cables and devices that expose no data interface cannot be detected.
+A USB data cable is required. Unlock the phone and select File Transfer (MTP) if the device prompts for a USB mode. If Windows does not expose a WPD device, the application cannot open an MTP session.
+
+MTP provides portable-device access. It does not provide Android root access, private application data, bootloader access, system partitions or firmware writing.
 
 ## Protocol modules
 
