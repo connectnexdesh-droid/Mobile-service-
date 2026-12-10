@@ -635,9 +635,9 @@ public partial class MainWindow : Window
             FontSize = 11,
             MinHeight = 360,
             MaxHeight = 520,
-            Padding = new Thickness(8),
-            ScrollViewer.VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            Padding = new Thickness(8)
         };
+        ScrollViewer.SetVerticalScrollBarVisibility(logs, ScrollBarVisibility.Auto);
 
         var clear = CreateButton("Clear Service Logs", false);
         clear.Click += (_, _) => _logEntries.Clear();
