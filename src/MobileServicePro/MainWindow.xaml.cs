@@ -16,6 +16,9 @@ public partial class MainWindow : Window
 {
     private readonly AndroidPlatformTools _platformTools = new();
     private readonly UsbHardwareScanner _usbHardwareScanner = new();
+    private readonly FirmwarePackageInspector _firmwarePackageInspector = new();
+    private IReadOnlyList<UsbHardwareDevice> _lastUsbInterfaces = [];
+    private FirmwarePackageAnalysis? _lastFirmwareAnalysis;
     private readonly ObservableCollection<AndroidDevice> _devices = [];
     private readonly ObservableCollection<string> _logEntries = [];
     private readonly DispatcherTimer _scanTimer;
@@ -167,6 +170,7 @@ public partial class MainWindow : Window
             var previousSerial = SelectedDevice?.Serial;
             var found = await _platformTools.GetConnectedDevicesAsync();
             var usbInterfaces = await _usbHardwareScanner.ScanAsync();
+            _lastUsbInterfaces = usbInterfaces;
 
             _devices.Clear();
             foreach (var device in found)
@@ -431,23 +435,91 @@ public partial class MainWindow : Window
         });
     }
 
-    // Firmware Center page — inspection only; no flash/write function is exposed.
+    // Firmware Center page — package inspection, evidence matching and protocol module status.
     private UIElement CreateFirmwareCenterPage()
     {
         var page = CreatePageStack();
-        var fileInfoText = CreateText(
-            "No firmware package selected. Select a file to calculate its SHA-256 fingerprint.",
+
+        var packageInfoText = CreateText(
+            "No firmware package selected. Select a package to inspect its structure and calculate SHA-256.",
             12, "#C5D3E5");
-        fileInfoText.TextWrapping = TextWrapping.Wrap;
-        fileInfoText.LineHeight = 22;
+        packageInfoText.TextWrapping = TextWrapping.Wrap;
+        packageInfoText.LineHeight = 21;
+
+        var compatibilityText = CreateText(
+            "Compatibility has not been checked. Select a package and a connected device.",
+            12, "#C5D3E5");
+        compatibilityText.TextWrapping = TextWrapping.Wrap;
+        compatibilityText.LineHeight = 21;
+
+        var selectedDevice = new ComboBox
+        {
+            ItemsSource = _devices,
+            DisplayMemberPath = nameof(AndroidDevice.DisplayName),
+            SelectedItem = SelectedDevice,
+            Height = 38,
+            Background = Brush("#192A42"),
+            Foreground = Brush("#E8EEF8"),
+            FontSize = 12,
+            Padding = new Thickness(8)
+        };
+
+        var moduleList = new ListBox
+        {
+            Background = Brush("#0A1321"),
+            Foreground = Brush("#B9C9DD"),
+            BorderBrush = Brush("#24344B"),
+            FontSize = 11,
+            MinHeight = 150,
+            MaxHeight = 230,
+            Padding = new Thickness(8)
+        };
+
+        var inspectionProgress = new ProgressBar
+        {
+            Minimum = 0,
+            Maximum = 100,
+            Height = 8,
+            IsIndeterminate = false,
+            Visibility = Visibility.Collapsed
+        };
+
+        var operationStatus = CreateText(
+            "Inspection idle. Firmware writing is disabled until a validated, authorized protocol writer is available.",
+            11, "#E3C28B");
+        operationStatus.TextWrapping = TextWrapping.Wrap;
+
+        void RefreshProtocolModules()
+        {
+            moduleList.Items.Clear();
+            foreach (var module in FirmwareProtocolModuleCatalog.GetModules(
+                         _lastUsbInterfaces, selectedDevice.SelectedItem as AndroidDevice))
+            {
+                moduleList.Items.Add(
+                    $"{module.Name}\nDetection: {module.DetectionStatus}\n" +
+                    $"Package: {module.PackageStatus}\nFlash: {module.FlashStatus}\n" +
+                    $"Requirements: {module.Requirements}");
+            }
+        }
+
+        selectedDevice.SelectionChanged += (_, _) =>
+        {
+            if (selectedDevice.SelectedItem is AndroidDevice device)
+                DeviceComboBox.SelectedItem = device;
+
+            RefreshProtocolModules();
+            if (_lastFirmwareAnalysis is not null)
+                compatibilityText.Text = FirmwareCompatibilityService
+                    .Evaluate(selectedDevice.SelectedItem as AndroidDevice, _lastFirmwareAnalysis).Summary;
+        };
 
         var choose = CreateButton("Select Firmware Package", true);
         choose.Click += async (_, _) =>
         {
             var dialog = new OpenFileDialog
             {
-                Title = "Select a firmware package",
-                Filter = "Firmware packages|*.zip;*.ozip;*.ofp;*.tar;*.tgz;*.img;*.bin;*.pac;*.ops;*.md5;*.tar.md5|All files|*.*",
+                Title = "Select an Android firmware package",
+                Filter = "Firmware packages|*.zip;*.ozip;*.ofp;*.tar;*.tgz;*.img;*.bin;*.pac;*.ops;*.md5;*.tar.md5;*.mbn;*.elf|All files|*.*",
                 CheckFileExists = true,
                 Multiselect = false
             };
@@ -456,41 +528,104 @@ public partial class MainWindow : Window
                 return;
 
             _selectedFirmwarePath = dialog.FileName;
-            fileInfoText.Text = "Calculating SHA-256...";
+            _lastFirmwareAnalysis = null;
+            packageInfoText.Text = "Inspecting package structure and calculating SHA-256...";
+            compatibilityText.Text = "Waiting for package inspection to complete.";
+            operationStatus.Text = "PACKAGE INSPECTION RUNNING — no device writes are being performed.";
+            inspectionProgress.Visibility = Visibility.Visible;
+            inspectionProgress.IsIndeterminate = true;
+            choose.IsEnabled = false;
 
             try
             {
-                var info = new FileInfo(_selectedFirmwarePath);
-                await using var stream = new FileStream(_selectedFirmwarePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-                var hash = Convert.ToHexString(await SHA256.HashDataAsync(stream));
-                fileInfoText.Text =
-                    $"File: {info.Name}\n" +
-                    $"Format: {info.Extension}\n" +
-                    $"Size: {FormatBytes(info.Length)}\n" +
-                    $"SHA-256: {hash}\n\n" +
-                    "Integrity fingerprint calculated locally. This does not verify OEM signature, model, region, partition layout or flash compatibility.";
-                AppendLog($"Firmware file inspected: {info.Name} ({FormatBytes(info.Length)}). SHA-256 calculated.");
+                var analysis = await _firmwarePackageInspector.AnalyzeAsync(_selectedFirmwarePath);
+                _lastFirmwareAnalysis = analysis;
+
+                var lines = new List<string>
+                {
+                    $"File: {analysis.FileName}",
+                    $"Size: {FormatBytes(analysis.FileSize)}",
+                    $"SHA-256: {analysis.Sha256}",
+                    $"Package type: {analysis.PackageType}",
+                    $"Protocol candidate: {analysis.ProtocolCandidate}",
+                    $"Standard ZIP opened: {(analysis.ArchiveOpened ? "Yes" : "No / not applicable")}",
+                    $"Declared device identifiers: {(analysis.DeclaredDeviceIds.Count == 0 ? "None found" : string.Join(", ", analysis.DeclaredDeviceIds))}"
+                };
+
+                if (analysis.Evidence.Count > 0)
+                {
+                    lines.Add("");
+                    lines.Add("PACKAGE EVIDENCE:");
+                    lines.AddRange(analysis.Evidence.Select(x => "• " + x));
+                }
+
+                if (analysis.Warnings.Count > 0)
+                {
+                    lines.Add("");
+                    lines.Add("WARNINGS:");
+                    lines.AddRange(analysis.Warnings.Select(x => "• " + x));
+                }
+
+                if (analysis.ArchiveEntries.Count > 0)
+                {
+                    lines.Add("");
+                    lines.Add("ARCHIVE CONTENTS (first 25 entries):");
+                    lines.AddRange(analysis.ArchiveEntries.Take(25).Select(x => "• " + x));
+                }
+
+                packageInfoText.Text = string.Join(Environment.NewLine, lines);
+                compatibilityText.Text = FirmwareCompatibilityService
+                    .Evaluate(selectedDevice.SelectedItem as AndroidDevice, analysis).Summary;
+
+                operationStatus.Text = "PACKAGE INSPECTION COMPLETED — file hash and visible structure recorded. This is not a signature or safety verification.";
+                AppendLog($"Firmware package inspected: {analysis.FileName}; type={analysis.PackageType}; protocol={analysis.ProtocolCandidate}; SHA-256 calculated.");
+                RefreshProtocolModules();
             }
             catch (Exception ex)
             {
-                fileInfoText.Text = $"Unable to inspect the selected file: {ex.Message}";
-                AppendLog($"Firmware inspection failed: {ex.Message}");
+                packageInfoText.Text = $"Package inspection failed: {ex.Message}";
+                compatibilityText.Text = "Compatibility check unavailable because package inspection failed.";
+                operationStatus.Text = "INSPECTION FAILED — see Service Logs. No device write was attempted.";
+                AppendLog($"Firmware inspection failed: {ex}");
+            }
+            finally
+            {
+                inspectionProgress.IsIndeterminate = false;
+                inspectionProgress.Visibility = Visibility.Collapsed;
+                choose.IsEnabled = true;
             }
         };
 
-        var selectedDeviceText = CreateText(
-            SelectedDevice is null ? "Connected device: none selected" :
-            $"Connected device: {SelectedDevice.Manufacturer ?? SelectedDevice.Brand ?? "Android"} {SelectedDevice.Model ?? SelectedDevice.Product ?? "device"}",
-            12, "#C5D3E5");
+        var check = CreateButton("Run Compatibility Check", false);
+        check.Click += (_, _) =>
+        {
+            compatibilityText.Text = FirmwareCompatibilityService
+                .Evaluate(selectedDevice.SelectedItem as AndroidDevice, _lastFirmwareAnalysis).Summary;
+            AppendLog("Firmware compatibility evidence check completed. Flash authorization remains blocked.");
+        };
 
-        page.Children.Add(CreateCard("PACKAGE INSPECTOR", "Firmware package inspection",
-            "Choose a local firmware file. Mobile Service Pro will calculate its file size and SHA-256 fingerprint.",
-            choose, fileInfoText));
-        page.Children.Add(CreateCard("COMPATIBILITY GATE", "Device-specific validation required",
-            "Before a future firmware write operation is enabled, the app must verify the exact model, region/carrier variant, package provenance, signature where applicable, partition map and authorized loader.",
-            selectedDeviceText,
-            CreateText("Firmware flashing is not available in this build. A SHA-256 value identifies the selected file; it does not establish that the package is safe or compatible.", 11, "#E3C28B")));
+        var blockedFlash = CreateButton("Flash Firmware — Not Available", false);
+        blockedFlash.IsEnabled = false;
+        blockedFlash.ToolTip = "No verified protocol-specific writer is included in this release.";
 
+        page.Children.Add(CreateCard("PACKAGE INSPECTOR", "Firmware package analysis",
+            "Inspect standard ZIP-based Qualcomm, MediaTek and Android OTA package structures. Proprietary containers are identified but not unpacked.",
+            choose, inspectionProgress, packageInfoText));
+
+        page.Children.Add(CreateCard("DEVICE MATCHING", "Automatic firmware model matching",
+            "Choose a connected ADB / Fastboot device. Matching uses exact model, product, codename and package metadata evidence where available. A candidate match is not a compatibility guarantee.",
+            selectedDevice, check, compatibilityText));
+
+        page.Children.Add(CreateCard("PROTOCOL MODULES", "Qualcomm · MediaTek · Samsung · TECNO / Infinix",
+            "Module detection and package-shape recognition are separate from actual flashing capability.",
+            moduleList));
+
+        page.Children.Add(CreateCard("FLASH CONTROL & ERROR RECOVERY", "Write protection",
+            "The current build has no EDL Firehose writer, MediaTek authorized Download Agent, or Samsung Download Mode writer. A progress indicator is shown only for package inspection; it will never simulate flash progress.",
+            operationStatus, blockedFlash,
+            CreateText("If inspection fails, the error is recorded in Service Logs. No partial firmware write or automatic retry is attempted.", 11, "#91A3BB")));
+
+        RefreshProtocolModules();
         return CreateScrollPage(page);
     }
 
